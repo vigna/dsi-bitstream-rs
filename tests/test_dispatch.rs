@@ -22,7 +22,7 @@ use dsi_bitstream::dispatch::{
 use dsi_bitstream::prelude::*;
 
 // A representative code from every family, including several parameter values
-// for the parameterized codes and both VByte byte orders.
+// for the parameterized codes and all VByte variants.
 const CODES: &[Codes] = &[
     Codes::Unary,
     Codes::Gamma,
@@ -30,6 +30,7 @@ const CODES: &[Codes] = &[
     Codes::Omega,
     Codes::VByteLe,
     Codes::VByteBe,
+    Codes::VByteGrouped,
     Codes::Zeta(1),
     Codes::Zeta(2),
     Codes::Zeta(3),
@@ -148,5 +149,6 @@ fn test_const_code_roundtrips() {
     rt!(code_consts::OMEGA);
     rt!(code_consts::VBYTE_BE);
     rt!(code_consts::VBYTE_LE);
+    rt!(code_consts::VBYTE_GROUPED);
     rt!(code_consts::ZETA3);
 }

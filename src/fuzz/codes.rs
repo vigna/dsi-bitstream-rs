@@ -49,6 +49,7 @@ enum RandomCommand {
     VByteLe(u64),
     Omega(u64, bool, bool),
     Pi(u64, usize, bool, bool),
+    VByteGrouped(u64),
 }
 
 pub fn harness(data: FuzzCase) {
@@ -98,6 +99,7 @@ pub fn harness(data: FuzzCase) {
                 *value = (*value).min(u32::MAX as u64 - 1);
                 *k = (*k).clamp(0, 7);
             }
+            RandomCommand::VByteGrouped(_) => {}
         };
     }
 
@@ -220,6 +222,14 @@ pub fn harness(data: FuzzCase) {
                     let (big_success, little_success) = (
                         big.write_vbyte_le(*value).is_ok(),
                         little.write_vbyte_le(*value).is_ok(),
+                    );
+                    assert_eq!(big_success, little_success);
+                    writes.push(big_success);
+                }
+                RandomCommand::VByteGrouped(value) => {
+                    let (big_success, little_success) = (
+                        big.write_vbyte_grouped(*value).is_ok(),
+                        little.write_vbyte_grouped(*value).is_ok(),
                     );
                     assert_eq!(big_success, little_success);
                     writes.push(big_success);
@@ -878,6 +888,34 @@ pub fn harness(data: FuzzCase) {
                             pos + bit_len_vbyte(value) as u64,
                             little_buff.bit_pos().unwrap()
                         );
+                    } else {
+                        assert!(b.is_err());
+                        assert!(l.is_err());
+                        assert!(bb.is_err());
+                        assert!(lb.is_err());
+                        assert_eq!(pos, big.bit_pos().unwrap());
+                        assert_eq!(pos, little.bit_pos().unwrap());
+                        assert_eq!(pos, big_buff.bit_pos().unwrap());
+                        assert_eq!(pos, little_buff.bit_pos().unwrap());
+                    }
+                }
+                RandomCommand::VByteGrouped(value) => {
+                    let (b, l, bb, lb) = (
+                        big.read_vbyte_grouped(),
+                        little.read_vbyte_grouped(),
+                        big_buff.read_vbyte_grouped(),
+                        little_buff.read_vbyte_grouped(),
+                    );
+                    if succ {
+                        let end = pos + u64::try_from(bit_len_vbyte(value)).unwrap();
+                        assert_eq!(b.unwrap(), value, "b");
+                        assert_eq!(l.unwrap(), value, "l");
+                        assert_eq!(bb.unwrap(), value, "bb");
+                        assert_eq!(lb.unwrap(), value, "lb");
+                        assert_eq!(end, big.bit_pos().unwrap());
+                        assert_eq!(end, little.bit_pos().unwrap());
+                        assert_eq!(end, big_buff.bit_pos().unwrap());
+                        assert_eq!(end, little_buff.bit_pos().unwrap());
                     } else {
                         assert!(b.is_err());
                         assert!(l.is_err());

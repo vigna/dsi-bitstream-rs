@@ -2,6 +2,15 @@
 
 ## [0.10.2] - 2026-12-05
 
+### New
+
+- Grouped vbyte codes (`VByteGroupedRead`, `VByteGroupedWrite`, and
+  `Codes::VByteGrouped`): they have the same lengths as the other vbyte codes,
+  but the continuation information is a unary code at the start, so they are
+  decoded with a unary code and a fixed-width read, rather than with a loop on
+  the bytes of the code whose exit is hard to predict. Their byte order follows
+  the endianness of the bit stream.
+
 ### Improved
 
 - `BufBitReader::read_unary` is faster with read words of at most 32 bits: it
