@@ -14,6 +14,12 @@
   `MemWordReader`), so the reads that follow a seek find at least a word in the
   buffer, instead of going through a refill almost immediately.
 
+- ζ codes are read faster when no decoding table applies (any `k`, and ζ₃ codes
+  longer than the table): the reader now decodes the minimal binary part itself,
+  as the lengths of its codewords follow from the unary part, and it reads the
+  optional last bit with a read of zero or one bits, rather than with a test on
+  the data, which is unpredictable.
+
 ## [0.10.1] - 2026-07-23
 
 ### Changed

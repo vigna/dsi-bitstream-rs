@@ -37,7 +37,7 @@
 //! [subtle problems with endianness]: crate::codes
 //! [Codes for the World–Wide Web]: https://doi.org/10.1080/15427951.2005.10129113
 
-use super::{MinimalBinaryRead, MinimalBinaryWrite, len_minimal_binary, zeta_tables};
+use super::{MinimalBinaryWrite, len_minimal_binary, zeta_tables};
 use crate::traits::*;
 
 /// Returns the length of the ζ code with parameter `k` for `n`.
@@ -134,8 +134,20 @@ impl<B: BitRead<LE>> ZetaReadParam<LE> for B {
     }
 }
 
+/// Marks the branch calling it as unlikely.
+#[cold]
+#[inline]
+fn cold() {}
+
 /// Default, internal non-table based implementation that works
 /// for any endianness.
+///
+/// The minimal binary code is decoded here, rather than by calling
+/// [`read_minimal_binary`], because in a ζ code its parameters are known:
+/// after the unary code of *h*, the first 2*ʰᵏ* codewords have *hk* + *k* − 1
+/// bits, and the remaining ones have one more bit.
+///
+/// [`read_minimal_binary`]: super::MinimalBinaryRead::read_minimal_binary
 #[inline(always)]
 fn default_read_zeta<BO: Endianness, B: BitRead<BO>>(
     backend: &mut B,
@@ -145,8 +157,23 @@ fn default_read_zeta<BO: Endianness, B: BitRead<BO>>(
     let h = backend.read_unary()? as usize;
     debug_assert!(h * k < 64);
     let l = 1_u64 << (h * k);
-    let res = backend.read_minimal_binary((l << k).wrapping_sub(l))?;
-    Ok(l + res - 1)
+    let mut width = h * k + k - 1;
+    // The last interval is cut at 2⁶⁴, and its shorter codewords have 63
+    // bits. A minimum would compile to a conditional move that delays the
+    // read of every codeword; this test is almost never true, so it is
+    // predicted, and it delays nothing
+    if width > 63 {
+        cold();
+        width = 63;
+    }
+    let prefix = backend.read_bits(width)?;
+    // Whether the codeword has one more bit depends on the data, so a test
+    // would be unpredictable: we read zero or one bits instead
+    let extra = (prefix >= l) as usize;
+    let bit = backend.read_bits(extra)?;
+    // A shorter codeword is the offset from l, so we add l; a longer
+    // codeword is the offset plus l already, so we add zero
+    Ok(((prefix << extra) | bit) + (l & (extra as u64).wrapping_sub(1)) - 1)
 }
 
 /// Trait for writing ζ codes.

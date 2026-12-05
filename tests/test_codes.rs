@@ -163,3 +163,61 @@ where
 
     Ok(())
 }
+
+/// Checks that a ζ code ending exactly at the end of the stream is read
+/// correctly from a strict backend: the decoder reads the optional last bit
+/// of the minimal binary code with a read of zero or one bits, and a read of
+/// zero bits must not access the backend.
+///
+/// The second list contains the read words that are large enough for the
+/// decoding table of ζ₃.
+macro_rules! test_zeta_end_of_stream {
+    ($E:ty, [$($W:ty),*], [$($T:ty),*]) => {
+        for k in 1..=10_usize {
+            let mut values = vec![u64::MAX - 1, u64::MAX / 2, u64::MAX / 2 - 1];
+            for h in 0..=3 {
+                let l = 1_u64 << (h * k);
+                // The first and the last value with a shorter codeword, and
+                // the value that follows
+                values.extend([l - 1, 2 * l - 2, 2 * l - 1]);
+            }
+            for value in values {
+                let len = len_zeta(value, k);
+                // Zeros before the code, so that it ends at the end of a word
+                // of any size
+                let pad = (64 - len % 64) % 64;
+                let mut data = Vec::<u64>::new();
+                let mut writer = BufBitWriter::<$E, _>::new(MemWordWriterVec::new(&mut data));
+                if pad != 0 {
+                    writer.write_bits(0, pad)?;
+                }
+                assert_eq!(writer.write_zeta(value, k)?, len);
+                drop(writer);
+                assert_eq!(data.len() * 64, pad + len);
+                $(
+                    let words = unsafe { data.as_slice().align_to::<$W>().1 };
+                    let mut reader = BufBitReader::<$E, _>::new(MemWordReader::new(words));
+                    reader.read_bits(pad)?;
+                    assert_eq!(reader.read_zeta(k)?, value, "k = {k}");
+                    assert!(reader.read_bits(1).is_err());
+                )*
+                if k == 3 {
+                    $(
+                        let words = unsafe { data.as_slice().align_to::<$T>().1 };
+                        let mut reader = BufBitReader::<$E, _>::new(MemWordReader::new(words));
+                        reader.read_bits(pad)?;
+                        assert_eq!(reader.read_zeta3()?, value);
+                        assert!(reader.read_bits(1).is_err());
+                    )*
+                }
+            }
+        }
+    };
+}
+
+#[test]
+fn test_zeta_end_of_stream() -> Result<(), Box<dyn core::error::Error>> {
+    test_zeta_end_of_stream!(LE, [u8, u16, u32, u64], [u16, u32, u64]);
+    test_zeta_end_of_stream!(BE, [u8, u16, u32, u64], [u16, u32, u64]);
+    Ok(())
+}
