@@ -20,6 +20,10 @@
   optional last bit with a read of zero or one bits, rather than with a test on
   the data, which is unpredictable.
 
+- `BufBitReader::read_bits` is now always inlined: the compiler could leave it
+  out of line where it is called from many places, and then every read paid for
+  a call and for moving the state of the reader through memory.
+
 ## [0.10.1] - 2026-07-23
 
 ### Changed

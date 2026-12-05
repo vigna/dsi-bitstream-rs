@@ -249,7 +249,7 @@ where
         self.buffer <<= n_bits;
     }
 
-    #[inline]
+    #[inline(always)]
     fn read_bits(&mut self, mut num_bits: usize) -> Result<u64, Self::Error> {
         debug_assert!(num_bits <= 64);
         debug_assert!(self.bits_in_buffer < Self::BUFFER_BITS);
@@ -274,9 +274,7 @@ where
             // pre-top-up buffer both live entirely in the high 64 bits of
             // the buffer, so the specialized helper uses u64 arithmetic,
             // avoiding cross-half 128-bit shifts. The branch is resolved at
-            // compile time; the helper keeps the dead branch's MIR footprint
-            // to one statement so that inlining decisions for narrow-word
-            // readers are unaffected.
+            // compile time.
             if Self::WORD_BITS == 64 {
                 return self.read_bits_refill_word64(num_bits, w);
             }
@@ -567,7 +565,7 @@ where
         self.buffer >>= n_bits;
     }
 
-    #[inline]
+    #[inline(always)]
     fn read_bits(&mut self, mut num_bits: usize) -> Result<u64, Self::Error> {
         debug_assert!(num_bits <= 64);
         debug_assert!(self.bits_in_buffer < Self::BUFFER_BITS);
