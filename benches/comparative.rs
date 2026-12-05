@@ -202,6 +202,13 @@ fn bench_comparative(c: &mut Criterion) {
         read_vbyte_le(),
         bit_len_vbyte
     );
+    bench_comp!(
+        group,
+        "vbytegrouped",
+        write_vbyte_grouped(),
+        read_vbyte_grouped(),
+        bit_len_vbyte
+    );
 
     // Specialized (table-using) variants
     bench_comp!(group, "zeta3", write_zeta3(), read_zeta3(), |x| len_zeta(

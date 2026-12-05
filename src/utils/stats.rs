@@ -303,7 +303,7 @@ impl<
             Codes::Gamma => Some(self.gamma),
             Codes::Delta => Some(self.delta),
             Codes::Omega => Some(self.omega),
-            Codes::VByteBe | Codes::VByteLe => Some(self.vbyte),
+            Codes::VByteBe | Codes::VByteLe | Codes::VByteGrouped => Some(self.vbyte),
             Codes::Zeta(k) => self.zeta.get(k.checked_sub(1)?).copied(),
             Codes::Golomb(b) => self.golomb.get(b.checked_sub(1)? as usize).copied(),
             Codes::ExpGolomb(k) => self.exp_golomb.get(k).copied(),

@@ -56,6 +56,7 @@ impl<E: Endianness, CR: CodesRead<E> + ?Sized> FuncCodeReader<E, CR> {
     const OMEGA: ReadFn<E, CR> = |reader: &mut CR| reader.read_omega();
     const VBYTE_BE: ReadFn<E, CR> = |reader: &mut CR| reader.read_vbyte_be();
     const VBYTE_LE: ReadFn<E, CR> = |reader: &mut CR| reader.read_vbyte_le();
+    const VBYTE_GROUPED: ReadFn<E, CR> = |reader: &mut CR| reader.read_vbyte_grouped();
     const ZETA2: ReadFn<E, CR> = |reader: &mut CR| reader.read_zeta(2);
     const ZETA3: ReadFn<E, CR> = |reader: &mut CR| reader.read_zeta3();
     const ZETA4: ReadFn<E, CR> = |reader: &mut CR| reader.read_zeta(4);
@@ -122,6 +123,7 @@ impl<E: Endianness, CR: CodesRead<E> + ?Sized> FuncCodeReader<E, CR> {
             Codes::Omega => Self::OMEGA,
             Codes::VByteBe => Self::VBYTE_BE,
             Codes::VByteLe => Self::VBYTE_LE,
+            Codes::VByteGrouped => Self::VBYTE_GROUPED,
             Codes::Zeta(2) => Self::ZETA2,
             Codes::Zeta(3) => Self::ZETA3,
             Codes::Zeta(4) => Self::ZETA4,
@@ -231,6 +233,7 @@ impl<E: Endianness, CW: CodesWrite<E> + ?Sized> FuncCodeWriter<E, CW> {
     const OMEGA: WriteFn<E, CW> = |writer: &mut CW, n: u64| writer.write_omega(n);
     const VBYTE_BE: WriteFn<E, CW> = |writer: &mut CW, n: u64| writer.write_vbyte_be(n);
     const VBYTE_LE: WriteFn<E, CW> = |writer: &mut CW, n: u64| writer.write_vbyte_le(n);
+    const VBYTE_GROUPED: WriteFn<E, CW> = |writer: &mut CW, n: u64| writer.write_vbyte_grouped(n);
     const ZETA2: WriteFn<E, CW> = |writer: &mut CW, n: u64| writer.write_zeta(n, 2);
     const ZETA3: WriteFn<E, CW> = |writer: &mut CW, n: u64| writer.write_zeta3(n);
     const ZETA4: WriteFn<E, CW> = |writer: &mut CW, n: u64| writer.write_zeta(n, 4);
@@ -297,6 +300,7 @@ impl<E: Endianness, CW: CodesWrite<E> + ?Sized> FuncCodeWriter<E, CW> {
             Codes::Omega => Self::OMEGA,
             Codes::VByteBe => Self::VBYTE_BE,
             Codes::VByteLe => Self::VBYTE_LE,
+            Codes::VByteGrouped => Self::VBYTE_GROUPED,
             Codes::Zeta(2) => Self::ZETA2,
             Codes::Zeta(3) => Self::ZETA3,
             Codes::Zeta(4) => Self::ZETA4,
@@ -404,6 +408,7 @@ impl FuncCodeLen {
     const OMEGA: LenFn = |n| len_omega(n);
     const VBYTE_BE: LenFn = |n| bit_len_vbyte(n);
     const VBYTE_LE: LenFn = |n| bit_len_vbyte(n);
+    const VBYTE_GROUPED: LenFn = |n| bit_len_vbyte(n);
     const ZETA2: LenFn = |n| len_zeta(n, 2);
     const ZETA3: LenFn = |n| len_zeta(n, 3);
     const ZETA4: LenFn = |n| len_zeta(n, 4);
@@ -470,6 +475,7 @@ impl FuncCodeLen {
             Codes::Omega => Self::OMEGA,
             Codes::VByteBe => Self::VBYTE_BE,
             Codes::VByteLe => Self::VBYTE_LE,
+            Codes::VByteGrouped => Self::VBYTE_GROUPED,
             Codes::Zeta(2) => Self::ZETA2,
             Codes::Zeta(3) => Self::ZETA3,
             Codes::Zeta(4) => Self::ZETA4,

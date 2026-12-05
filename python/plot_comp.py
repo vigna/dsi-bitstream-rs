@@ -47,6 +47,7 @@ NICE_LABELS = {
     "omega": "ω",
     "vbytebe": "VByte(BE)",
     "vbytele": "VByte(LE)",
+    "vbytegrouped": "VByte(grouped)",
     "zeta3": "ζ₃ (tables)",
     "pi2": "π₂ (tables)",
 }

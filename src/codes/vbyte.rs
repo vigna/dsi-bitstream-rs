@@ -86,11 +86,17 @@
 //! the underlying bit stream, as it just depends on the order in which bytes are
 //! written.
 //!
-//! Since this code is byte-aligned, we provide also convenient, fast methods
-//! [`vbyte_write`] and [`vbyte_read`] that can be used on types implementing
-//! [`std::io::Read`] and [`std::io::Write`]. There are also endianness-specific
-//! methods [`vbyte_write_be`], [`vbyte_write_le`], [`vbyte_read_be`], and
-//! [`vbyte_read_le`].
+//! We also provide an unsigned, [grouped], complete representation with the same
+//! code lengths. Its continuation information is a unary code, so it is decoded
+//! with a unary code and a fixed-width read, rather than with a loop on the
+//! bytes of the code whose exit is hard to predict. Its byte order follows the
+//! endianness of the bit stream.
+//!
+//! Since the ungrouped codes are byte-aligned, we provide also convenient, fast
+//! methods [`vbyte_write`] and [`vbyte_read`] for them that can be used on
+//! types implementing [`std::io::Read`] and [`std::io::Write`]. There are also
+//! endianness-specific methods [`vbyte_write_be`], [`vbyte_write_le`],
+//! [`vbyte_read_be`], and [`vbyte_read_le`].
 //!
 //! # Examples
 //!
@@ -109,6 +115,7 @@
 //! [bijective mapping]: crate::codes::ToInt
 //! [big-endian]: VByteBeRead
 //! [little-endian]: VByteLeRead
+//! [grouped]: VByteGroupedWrite
 //! [LEB128]: https://en.wikipedia.org/wiki/LEB128
 //! [code used by git]: https://github.com/git/git/blob/7fb6aefd2aaffe66e614f7f7b83e5b7ab16d4806/varint.c
 //! [This implementation in folly]: https://github.com/facebook/folly/blob/dd4a5eb057afbc3c7c7da71801df2ee3c61c47d1/folly/Varint.h#L109
@@ -139,8 +146,26 @@ pub const fn bit_len_vbyte(n: u64) -> usize {
 /// The number of bytes of the longest vbyte code for a `u64`; no
 /// well-formed code is longer, and no well-formed code of this length
 /// decodes to a value above [`u64::MAX`]. Used by the debug-only
-/// malformed-input guards in the decoders.
+/// malformed-input guards in the decoders, and to size [`OFFSETS`].
 const MAX_VBYTE_LEN: usize = byte_len_vbyte(u64::MAX);
+
+// The grouped codes treat ten-byte codes separately, as their 70-bit payload
+// does not fit in a single read.
+const _: () = assert!(MAX_VBYTE_LEN == 10);
+
+/// The value of the first code of each length: `OFFSETS[h]` is the number of
+/// values whose codes have fewer than `h + 1` bytes. The complete codes of
+/// this module represent a value with `h + 1` bytes as `OFFSETS[h]` plus a
+/// payload of `7(h + 1)` bits.
+const OFFSETS: [u64; MAX_VBYTE_LEN] = {
+    let mut offsets = [0; MAX_VBYTE_LEN];
+    let mut h = 1;
+    while h < MAX_VBYTE_LEN {
+        offsets[h] = offsets[h - 1] + (1 << (7 * h));
+        h += 1;
+    }
+    offsets
+};
 
 /// Trait for reading big-endian variable-length byte codes.
 ///
@@ -232,6 +257,48 @@ impl<E: Endianness, B: BitRead<E>> VByteLeRead<E> for B {
     }
 }
 
+/// Trait for reading grouped variable-length byte codes.
+///
+/// See [`VByteGroupedWrite`] for the definition of the code. The value is read
+/// with a unary code and a fixed-width read, without a loop on the bytes of
+/// the code, so decoding does not depend on predicting the length of the
+/// code. As with the other decoders, nothing past the end of the code is read.
+pub trait VByteGroupedRead<E: Endianness>: BitRead<E> {
+    fn read_vbyte_grouped(&mut self) -> Result<u64, Self::Error>;
+}
+
+impl<E: Endianness, B: BitRead<E>> VByteGroupedRead<E> for B {
+    #[inline(always)]
+    fn read_vbyte_grouped(&mut self) -> Result<u64, Self::Error> {
+        let h = self.read_unary()?;
+        if let Ok(h @ 0..9) = usize::try_from(h) {
+            // The payload has 7(h + 1) < 64 bits, and the sum is smaller than
+            // OFFSETS[h + 1], so it cannot overflow.
+            return Ok(OFFSETS[h] + self.read_bits(7 * (h + 1))?);
+        }
+        // Ten-byte codes, for values of 2⁶³ + 2⁵⁶ + … + 2⁷ and above: six
+        // zeros and a 64-bit payload. Malformed-input guards, compiled out of
+        // release builds, as in the other decoders; on malformed input,
+        // release builds return an unspecified value.
+        debug_assert!(
+            h == 9,
+            "malformed grouped vbyte code: {} > 9 leading zeros",
+            h
+        );
+        let padding = self.read_bits(6)?;
+        debug_assert!(
+            padding == 0,
+            "malformed grouped vbyte code: nonzero padding"
+        );
+        let payload = self.read_bits(64)?;
+        debug_assert!(
+            payload <= u64::MAX - OFFSETS[9],
+            "malformed grouped vbyte code: the value does not fit in a u64"
+        );
+        Ok(OFFSETS[9].wrapping_add(payload))
+    }
+}
+
 /// Trait for writing big-endian variable-length byte codes.
 ///
 /// Note that the endianness of the code is independent
@@ -285,6 +352,44 @@ impl<E: Endianness, B: BitWrite<E>> VByteLeWrite<E> for B {
             len += 1;
         }
         Ok(len * 8)
+    }
+}
+
+/// Trait for writing grouped variable-length byte codes.
+///
+/// This code has the same lengths as the other complete codes of this module
+/// ([`bit_len_vbyte`]), but it gathers the continuation information at the
+/// start: a value represented with `h + 1` bytes is written as the unary code
+/// of `h` (`h` zeros and a one), followed by the difference between the value
+/// and the first value with a code of `h + 1` bytes, in `7(h + 1)` bits; for
+/// ten-byte codes (values of 2⁶³ + 2⁵⁶ + … + 2⁷ and above) the difference is
+/// written as six zeros followed by 64 bits.
+///
+/// The bits are written with [`BitWrite::write_unary`] and
+/// [`BitWrite::write_bits`], so the byte order of the code follows the
+/// endianness of the stream: on a big-endian stream, the first byte of a code
+/// contains its length in leading zeros and the most significant bits of the
+/// difference; on a little-endian stream, its length in trailing zeros and
+/// the least significant bits.
+pub trait VByteGroupedWrite<E: Endianness>: BitWrite<E> {
+    fn write_vbyte_grouped(&mut self, n: u64) -> Result<usize, Self::Error>;
+}
+
+impl<E: Endianness, B: BitWrite<E>> VByteGroupedWrite<E> for B {
+    #[inline(always)]
+    fn write_vbyte_grouped(&mut self, n: u64) -> Result<usize, Self::Error> {
+        let h = byte_len_vbyte(n) - 1;
+        debug_assert!(h < MAX_VBYTE_LEN);
+        // Lossless: h < MAX_VBYTE_LEN = 10.
+        self.write_unary(h as u64)?;
+        let payload = n - OFFSETS[h];
+        if h < 9 {
+            self.write_bits(payload, 7 * (h + 1))?;
+        } else {
+            self.write_bits(0, 6)?;
+            self.write_bits(payload, 64)?;
+        }
+        Ok(8 * (h + 1))
     }
 }
 
@@ -569,4 +674,156 @@ mod tests {
 
     impl_tests!(test_vbytes_be, BE);
     impl_tests!(test_vbytes_le, LE);
+
+    /// The values at every code-length boundary of the grouped codes, and the
+    /// extremes, padded with one-byte codes so that they fill whole u64 words.
+    fn grouped_values() -> Vec<u64> {
+        let mut values = vec![0, 1, u64::MAX - 1, u64::MAX];
+        for &offset in &OFFSETS[1..] {
+            values.extend([offset - 1, offset, offset + 1]);
+        }
+        let bits = |values: &[u64]| -> usize { values.iter().map(|&v| bit_len_vbyte(v)).sum() };
+        while bits(&values) % 64 != 0 {
+            values.push(0);
+        }
+        values
+    }
+
+    /// The layout of grouped codes on both stream endiannesses.
+    #[test]
+    fn test_grouped_layout() {
+        use crate::prelude::*;
+
+        macro_rules! bytes {
+            ($E:ty, $value:expr) => {{
+                let mut words = Vec::<u64>::new();
+                let mut w = BufBitWriter::<$E, _>::new(MemWordWriterVec::new(&mut words));
+                assert_eq!(
+                    w.write_vbyte_grouped($value).unwrap(),
+                    bit_len_vbyte($value)
+                );
+                drop(w);
+                words[0].to_ne_bytes()
+            }};
+        }
+        // One zero (h = 0 is just the one), then the value in 7 bits.
+        assert_eq!(bytes!(BE, 5)[..1], [0b1000_0101]);
+        assert_eq!(bytes!(LE, 5)[..1], [0b0000_1011]);
+        // 300 = 128 + 172: one zero, a one, then 172 in 14 bits.
+        assert_eq!(bytes!(BE, 300)[..2], [0b0100_0000, 0b1010_1100]);
+        assert_eq!(bytes!(LE, 300)[..2], [0b1011_0010, 0b0000_0010]);
+        // The first value with two bytes has a zero difference.
+        assert_eq!(bytes!(BE, 128)[..2], [0b0100_0000, 0]);
+        assert_eq!(bytes!(LE, 128)[..2], [0b0000_0010, 0]);
+    }
+
+    /// Round trip at every code-length boundary with read words of 16, 32,
+    /// and 64 bits, and with an unbuffered reader; the stream ends exactly
+    /// with the last code, and reading past it fails.
+    #[test]
+    fn test_grouped_round_trip() {
+        use crate::prelude::*;
+
+        let values = grouped_values();
+        macro_rules! check {
+            ($E:ty, $W:ty, $reader:ident) => {{
+                let mut words = Vec::<$W>::new();
+                let mut w = BufBitWriter::<$E, _>::new(MemWordWriterVec::new(&mut words));
+                for &v in &values {
+                    assert_eq!(w.write_vbyte_grouped(v).unwrap(), bit_len_vbyte(v), "{v}");
+                }
+                drop(w);
+                let mut r = $reader::<$E, _>::new(MemWordReader::new(&words[..]));
+                for &v in &values {
+                    assert_eq!(r.read_vbyte_grouped().unwrap(), v);
+                }
+                assert!(r.read_vbyte_grouped().is_err());
+            }};
+        }
+        check!(BE, u16, BufBitReader);
+        check!(LE, u16, BufBitReader);
+        check!(BE, u32, BufBitReader);
+        check!(LE, u32, BufBitReader);
+        check!(BE, u64, BufBitReader);
+        check!(LE, u64, BufBitReader);
+        check!(BE, u64, BitReader);
+        check!(LE, u64, BitReader);
+    }
+
+    /// Decoding through a streaming backend does not read past the last code.
+    #[test]
+    fn test_grouped_no_read_past_end() {
+        use crate::prelude::*;
+        use std::io::Read;
+
+        /// A reader that panics on any read past the end of its data.
+        struct NoReadPastEnd<'a>(&'a [u8]);
+
+        impl Read for NoReadPastEnd<'_> {
+            fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+                assert!(!self.0.is_empty(), "read past the end of the stream");
+                let n = buf.len().min(self.0.len());
+                buf[..n].copy_from_slice(&self.0[..n]);
+                self.0 = &self.0[n..];
+                Ok(n)
+            }
+        }
+
+        let values = grouped_values();
+        macro_rules! check {
+            ($E:ty, $W:ty) => {{
+                let mut words = Vec::<$W>::new();
+                let mut w = BufBitWriter::<$E, _>::new(MemWordWriterVec::new(&mut words));
+                for &v in &values {
+                    w.write_vbyte_grouped(v).unwrap();
+                }
+                drop(w);
+                let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_ne_bytes()).collect();
+                let mut r =
+                    BufBitReader::<$E, _>::new(WordAdapter::<$W, _>::new(NoReadPastEnd(&bytes)));
+                for &v in &values {
+                    assert_eq!(r.read_vbyte_grouped().unwrap(), v);
+                }
+            }};
+        }
+        check!(BE, u16);
+        check!(LE, u16);
+        check!(BE, u32);
+        check!(LE, u32);
+        check!(BE, u64);
+        check!(LE, u64);
+    }
+
+    /// Malformed grouped codes trigger the debug-only guards: more than nine
+    /// leading zeros, nonzero padding in a ten-byte code, and a ten-byte code
+    /// whose value does not fit in a u64.
+    #[test]
+    #[cfg(debug_assertions)]
+    #[should_panic(expected = "malformed grouped vbyte code: 10 > 9 leading zeros")]
+    fn test_grouped_overlong() {
+        use crate::prelude::{BufBitReader, MemWordReader};
+        let data: [u8; 12] = [0x00, 0x20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+        let mut r = <BufBitReader<crate::traits::BE, _>>::new(MemWordReader::new(&data));
+        let _ = r.read_vbyte_grouped();
+    }
+
+    #[test]
+    #[cfg(debug_assertions)]
+    #[should_panic(expected = "malformed grouped vbyte code: nonzero padding")]
+    fn test_grouped_padding() {
+        use crate::prelude::{BufBitReader, MemWordReader};
+        let data: [u8; 10] = [0x00, 0x41, 0, 0, 0, 0, 0, 0, 0, 0];
+        let mut r = <BufBitReader<crate::traits::BE, _>>::new(MemWordReader::new(&data));
+        let _ = r.read_vbyte_grouped();
+    }
+
+    #[test]
+    #[cfg(debug_assertions)]
+    #[should_panic(expected = "malformed grouped vbyte code: the value does not fit in a u64")]
+    fn test_grouped_high_payload() {
+        use crate::prelude::{BufBitReader, MemWordReader};
+        let data: [u8; 10] = [0x00, 0x40, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF];
+        let mut r = <BufBitReader<crate::traits::BE, _>>::new(MemWordReader::new(&data));
+        let _ = r.read_vbyte_grouped();
+    }
 }

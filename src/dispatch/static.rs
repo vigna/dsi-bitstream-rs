@@ -143,6 +143,7 @@ pub mod code_consts {
     pub const EXP_GOLOMB8: usize = 48;
     pub const EXP_GOLOMB9: usize = 49;
     pub const EXP_GOLOMB10: usize = 50;
+    pub const VBYTE_GROUPED: usize = 51;
 }
 
 impl<const CODE: usize> DynamicCodeRead for ConstCode<CODE> {
@@ -157,6 +158,7 @@ impl<const CODE: usize> DynamicCodeRead for ConstCode<CODE> {
             code_consts::OMEGA => reader.read_omega(),
             code_consts::VBYTE_BE => reader.read_vbyte_be(),
             code_consts::VBYTE_LE => reader.read_vbyte_le(),
+            code_consts::VBYTE_GROUPED => reader.read_vbyte_grouped(),
             code_consts::ZETA2 => reader.read_zeta(2),
             code_consts::ZETA3 => reader.read_zeta3(),
             code_consts::ZETA4 => reader.read_zeta(4),
@@ -220,6 +222,7 @@ impl<const CODE: usize> DynamicCodeWrite for ConstCode<CODE> {
             code_consts::OMEGA => writer.write_omega(n),
             code_consts::VBYTE_BE => writer.write_vbyte_be(n),
             code_consts::VBYTE_LE => writer.write_vbyte_le(n),
+            code_consts::VBYTE_GROUPED => writer.write_vbyte_grouped(n),
             code_consts::ZETA2 => writer.write_zeta(n, 2),
             code_consts::ZETA3 => writer.write_zeta3(n),
             code_consts::ZETA4 => writer.write_zeta(n, 4),
@@ -296,7 +299,9 @@ impl<const CODE: usize> CodeLen for ConstCode<CODE> {
             code_consts::GAMMA => len_gamma(n),
             code_consts::DELTA => len_delta(n),
             code_consts::OMEGA => len_omega(n),
-            code_consts::VBYTE_BE | code_consts::VBYTE_LE => bit_len_vbyte(n),
+            code_consts::VBYTE_BE | code_consts::VBYTE_LE | code_consts::VBYTE_GROUPED => {
+                bit_len_vbyte(n)
+            }
             code_consts::ZETA2 => len_zeta(n, 2),
             code_consts::ZETA3 => len_zeta(n, 3),
             code_consts::ZETA4 => len_zeta(n, 4),
