@@ -497,6 +497,16 @@ where
             self.bits_in_buffer = Self::WORD_BITS - bit_offset;
             self.buffer = new_word << (Self::BUFFER_BITS - self.bits_in_buffer);
         }
+        // Top up with the next word if available, so that the reads that
+        // follow find at least a word in the buffer: bits_in_buffer <
+        // WORD_BITS here, so there is always room and the buffer stays short
+        // of full. The atomic optional read never consumes past the end of
+        // the stream (see read_bits).
+        if let Some(w) = self.backend.read_word_opt() {
+            // Shifts valid: WORD_BITS and bits_in_buffer are < BUFFER_BITS.
+            self.buffer |= (w.to_be().as_double() << Self::WORD_BITS) >> self.bits_in_buffer;
+            self.bits_in_buffer += Self::WORD_BITS;
+        }
         Ok(())
     }
 }
@@ -787,6 +797,12 @@ where
             self.bits_in_buffer = Self::WORD_BITS - bit_offset;
             self.buffer = new_word >> bit_offset;
         }
+        // See the big-endian implementation for the top-up.
+        if let Some(w) = self.backend.read_word_opt() {
+            // Shift valid: bits_in_buffer < WORD_BITS <= BUFFER_BITS - WORD_BITS.
+            self.buffer |= w.to_le().as_double() << self.bits_in_buffer;
+            self.bits_in_buffer += Self::WORD_BITS;
+        }
         Ok(())
     }
 }
@@ -1076,6 +1092,168 @@ mod tests {
         assert_eq!(check.read_bits(50)?, lo);
         Ok(())
     }
+
+    /// Checks that after a call to `set_bit_pos` a reader returns the bits
+    /// of the stream that start at the given position, and reports the right
+    /// positions, for every position of the stream.
+    ///
+    /// `bits` contains the bits of the stream in the order in which they are
+    /// read, and `strict` is true if the backend fails beyond the end of the
+    /// stream.
+    fn check_set_bit_pos<E: Endianness, R: BitRead<E> + BitSeek>(
+        mut r: R,
+        bits: &[bool],
+        word_bits: usize,
+        strict: bool,
+    ) {
+        // The value of the n bits starting at position p
+        let value = |p: usize, n: usize| {
+            bits[p..p + n].iter().enumerate().fold(0u64, |v, (i, &b)| {
+                v | (b as u64) << if E::IS_BIG { n - 1 - i } else { i }
+            })
+        };
+
+        for p in 0..=bits.len() {
+            let left = bits.len() - p;
+            r.set_bit_pos(p as u64).unwrap();
+            assert_eq!(r.bit_pos().unwrap(), p as u64);
+
+            let widths = [
+                0,
+                1,
+                3,
+                word_bits - 1,
+                word_bits,
+                word_bits + 1,
+                2 * word_bits - 1,
+                2 * word_bits,
+                64,
+            ];
+            for n in widths.into_iter().filter(|&n| n <= 64) {
+                r.set_bit_pos(p as u64).unwrap();
+                if n <= left {
+                    assert_eq!(r.read_bits(n).unwrap(), value(p, n), "{n} bits at {p}");
+                    assert_eq!(r.bit_pos().unwrap(), (p + n) as u64);
+                    // The reads that follow must not be affected
+                    let m = (left - n).min(word_bits + 3).min(64);
+                    assert_eq!(
+                        r.read_bits(m).unwrap(),
+                        value(p + n, m),
+                        "after {n} bits at {p}"
+                    );
+                    assert_eq!(r.bit_pos().unwrap(), (p + n + m) as u64);
+                } else if strict {
+                    assert!(r.read_bits(n).is_err(), "{n} bits at {p}");
+                }
+            }
+
+            if let Some(zeros) = bits[p..].iter().position(|&b| b) {
+                r.set_bit_pos(p as u64).unwrap();
+                assert_eq!(r.read_unary().unwrap(), zeros as u64, "unary code at {p}");
+                assert_eq!(r.bit_pos().unwrap(), (p + zeros + 1) as u64);
+            }
+
+            let n = left.min(word_bits);
+            if n > 0 {
+                r.set_bit_pos(p as u64).unwrap();
+                let peeked: u64 = r.peek_bits(n).unwrap().as_to();
+                assert_eq!(peeked, value(p, n), "peek of {n} bits at {p}");
+                assert_eq!(r.bit_pos().unwrap(), p as u64);
+                r.skip_bits_after_peek(n);
+                assert_eq!(r.bit_pos().unwrap(), (p + n) as u64);
+            }
+
+            for n in [1, word_bits, 2 * word_bits + 1] {
+                if n < left {
+                    r.set_bit_pos(p as u64).unwrap();
+                    r.skip_bits(n).unwrap();
+                    assert_eq!(r.bit_pos().unwrap(), (p + n) as u64);
+                    assert_eq!(
+                        r.read_bits(1).unwrap(),
+                        value(p + n, 1),
+                        "skip of {n} at {p}"
+                    );
+                }
+            }
+        }
+    }
+
+    /// Seeks on a strict backend and on an infinite one, which serve the
+    /// optional reads that `set_bit_pos` uses to top up the bit buffer, and
+    /// on a seekable stream, which does not.
+    macro_rules! test_set_bit_pos {
+        ($f: ident, $word:ty) => {
+            #[test]
+            fn $f() {
+                use crate::prelude::WordAdapter;
+                use rand::{RngExt, SeedableRng, rngs::SmallRng};
+                use std::io::Cursor;
+
+                const WORD_BITS: usize = <$word>::BITS as usize;
+                let mut rng = SmallRng::seed_from_u64(0);
+                // Sparse words, so that there are long unary codes
+                let words: Vec<$word> = (0..13)
+                    .map(|_| rng.random::<$word>() & rng.random::<$word>())
+                    .collect();
+                let num_bits = words.len() * WORD_BITS;
+
+                // Big endian: the first bit of a word is the most significant
+                let bits: Vec<bool> = (0..num_bits)
+                    .map(|i| words[i / WORD_BITS] >> (WORD_BITS - 1 - i % WORD_BITS) & 1 != 0)
+                    .collect();
+                let mem: Vec<$word> = words.iter().map(|w| w.to_be()).collect();
+                let bytes: Vec<u8> = mem.iter().flat_map(|w| w.to_ne_bytes()).collect();
+                check_set_bit_pos::<BE, _>(
+                    BufBitReader::<BE, _>::new(MemWordReader::new(&mem)),
+                    &bits,
+                    WORD_BITS,
+                    true,
+                );
+                check_set_bit_pos::<BE, _>(
+                    BufBitReader::<BE, _>::new(MemWordReader::new_inf(&mem)),
+                    &bits,
+                    WORD_BITS,
+                    false,
+                );
+                check_set_bit_pos::<BE, _>(
+                    BufBitReader::<BE, _>::new(WordAdapter::<$word, _>::new(Cursor::new(&bytes))),
+                    &bits,
+                    WORD_BITS,
+                    true,
+                );
+
+                // Little endian: the first bit of a word is the least significant
+                let bits: Vec<bool> = (0..num_bits)
+                    .map(|i| words[i / WORD_BITS] >> (i % WORD_BITS) & 1 != 0)
+                    .collect();
+                let mem: Vec<$word> = words.iter().map(|w| w.to_le()).collect();
+                let bytes: Vec<u8> = mem.iter().flat_map(|w| w.to_ne_bytes()).collect();
+                check_set_bit_pos::<LE, _>(
+                    BufBitReader::<LE, _>::new(MemWordReader::new(&mem)),
+                    &bits,
+                    WORD_BITS,
+                    true,
+                );
+                check_set_bit_pos::<LE, _>(
+                    BufBitReader::<LE, _>::new(MemWordReader::new_inf(&mem)),
+                    &bits,
+                    WORD_BITS,
+                    false,
+                );
+                check_set_bit_pos::<LE, _>(
+                    BufBitReader::<LE, _>::new(WordAdapter::<$word, _>::new(Cursor::new(&bytes))),
+                    &bits,
+                    WORD_BITS,
+                    true,
+                );
+            }
+        };
+    }
+
+    test_set_bit_pos!(test_set_bit_pos_u8, u8);
+    test_set_bit_pos!(test_set_bit_pos_u16, u16);
+    test_set_bit_pos!(test_set_bit_pos_u32, u32);
+    test_set_bit_pos!(test_set_bit_pos_u64, u64);
 
     macro_rules! test_buf_bit_reader {
         ($f: ident, $word:ty) => {
