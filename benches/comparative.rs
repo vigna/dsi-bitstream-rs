@@ -51,6 +51,16 @@ type WriteWord = u64;
 ))]
 type WriteWord = u32;
 
+/// Golomb reads with [`GolombRead::read_golomb_param`] reading the remainder
+/// without a branch, as a method without generic arguments, for the macro.
+trait ReadGolombBranchless<E: Endianness>: GolombRead<E> {
+    fn read_golomb_branchless(&mut self, b: u64) -> Result<u64, Self::Error> {
+        self.read_golomb_param::<true>(b)
+    }
+}
+
+impl<E: Endianness, B: GolombRead<E>> ReadGolombBranchless<E> for B {}
+
 /// Macro to register a comparative benchmark for a code (both endiannesses,
 /// both distributions, read + write). Write methods receive `(value, args...)`
 /// and read methods receive `(args...)`, where `args` comes from the
@@ -244,6 +254,17 @@ fn bench_comparative(c: &mut Criterion) {
             write_golomb(k as u64),
             read_golomb(k as u64),
             |x| len_golomb(x, k as u64),
+            true
+        );
+        // The same codes, reading the remainder without a branch: dispatch
+        // does so for modulus 3, while powers of two keep the branch.
+        let b = u64::try_from(k).unwrap();
+        bench_comp!(
+            group,
+            format!("gol_{}_branchless", k),
+            write_golomb(b),
+            read_golomb_branchless(b),
+            |x| len_golomb(x, b),
             true
         );
     }
