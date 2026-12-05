@@ -347,12 +347,15 @@ where
             // zeros + 1 <= bits_in_buffer < BUFFER_BITS, so both forms are
             // always valid. On 128-bit buffers a single merged shift avoids a
             // second synthesized wide shift (measured -13% on u64-word
-            // read_unary); on 64-bit buffers the two-step shift measured
-            // slightly faster, so each width keeps its best form (const-folded).
+            // read_unary). On 64-bit buffers we shift by one first, and then
+            // by `zeros`: the shift by one does not need `zeros`, so the CPU
+            // executes it while it is still counting the zeros, whereas in
+            // `buffer << zeros << 1` both shifts wait for the count. The
+            // choice is const-folded.
             if Self::BUFFER_BITS > 64 {
                 self.buffer <<= zeros + 1;
             } else {
-                self.buffer = self.buffer << zeros << 1;
+                self.buffer = self.buffer << 1 << zeros;
             }
             self.bits_in_buffer -= zeros + 1;
             return Ok(zeros as u64);
@@ -642,7 +645,7 @@ where
             if Self::BUFFER_BITS > 64 {
                 self.buffer >>= zeros + 1;
             } else {
-                self.buffer = self.buffer >> zeros >> 1;
+                self.buffer = self.buffer >> 1 >> zeros;
             }
             self.bits_in_buffer -= zeros + 1;
             return Ok(zeros as u64);

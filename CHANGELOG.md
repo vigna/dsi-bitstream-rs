@@ -1,5 +1,15 @@
 # Change Log
 
+## [0.10.2] - 2026-12-05
+
+### Improved
+
+- `BufBitReader::read_unary` is faster with read words of at most 32 bits: it
+  now drops a unary code from the bit buffer by shifting by one first, and then
+  by the number of zeros, so the first shift no longer waits for the count of
+  the zeros. On a Zen 5 core with 32-bit read words, unary codes are read about
+  20% faster, and γ codes from their implied distribution 8–10% faster.
+
 ## [0.10.1] - 2026-07-23
 
 ### Changed
