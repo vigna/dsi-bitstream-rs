@@ -52,3 +52,9 @@ name = "mem_word_writer_vec"
 path = "fuzz_targets/mem_word_writer_vec.rs"
 test = false
 doc = false
+
+[[bin]]
+name = "vbyte_grouped"
+path = "fuzz_targets/vbyte_grouped.rs"
+test = false
+doc = false

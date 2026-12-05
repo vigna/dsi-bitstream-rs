@@ -96,3 +96,8 @@ impl_fuzz_repr!(
     test_fuzz_mem_word_writer_vec_zip,
     mem_word_writer_vec
 );
+impl_fuzz_repr!(
+    test_fuzz_vbyte_grouped,
+    test_fuzz_vbyte_grouped_zip,
+    vbyte_grouped
+);
