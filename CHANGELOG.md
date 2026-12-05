@@ -20,6 +20,12 @@
   optional last bit with a read of zero or one bits, rather than with a test on
   the data, which is unpredictable.
 
+- Minimal binary codes, and thus Golomb codes whose parameter is not a power of
+  two, are read faster: `MinimalBinaryRead::read_minimal_binary` reads the
+  optional last bit with a read of zero or one bits, as ζ codes now do, rather
+  than with a test on the data. Reading zero bits never touches the backend, so,
+  as before, nothing past the code is read.
+
 ## [0.10.1] - 2026-07-23
 
 ### Changed

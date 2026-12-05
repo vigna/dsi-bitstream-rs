@@ -48,15 +48,25 @@ pub trait MinimalBinaryRead<E: Endianness>: BitRead<E> {
     #[inline(always)]
     fn read_minimal_binary(&mut self, u: u64) -> Result<u64, Self::Error> {
         let l = u.ilog2();
-        let mut prefix = self.read_bits(l as _)?;
+        let prefix = self.read_bits(l as _)?;
         let limit = ((1_u64 << l) << 1).wrapping_sub(u);
+        // With u a power of two no code has a further bit; the test depends
+        // only on the parameter, so it is predictable.
+        if u.is_power_of_two() {
+            return Ok(prefix);
+        }
 
-        Ok(if prefix < limit {
-            prefix
+        // Whether the code has one more bit depends on the data, so a branch
+        // on it mispredicts often (on half of the codes for Golomb codes with
+        // b = 3): we read zero or one bits instead, and select the value.
+        // Reading zero bits never touches the backend, so, as with a branch,
+        // nothing past the code is read.
+        let long = prefix >= limit;
+        let bit = self.read_bits(usize::from(long))?;
+        Ok(if long {
+            ((prefix << 1) | bit) - limit
         } else {
-            prefix <<= 1;
-            prefix |= self.read_bits(1)?;
-            prefix - limit
+            prefix
         })
     }
 }
@@ -83,3 +93,51 @@ pub trait MinimalBinaryWrite<E: Endianness>: BitWrite<E> {
 
 impl<E: Endianness, B: BitRead<E>> MinimalBinaryRead<E> for B {}
 impl<E: Endianness, B: BitWrite<E>> MinimalBinaryWrite<E> for B {}
+
+#[cfg(test)]
+#[cfg(feature = "std")]
+mod tests {
+    use crate::prelude::*;
+
+    /// A code that ends exactly at the end of a strict stream decodes, and a
+    /// code missing its last bit does not.
+    #[test]
+    fn test_read_at_end_of_stream() {
+        // With u = 5, values 0, 1, and 2 take two bits, 3 and 4 three bits;
+        // 32 two-bit codes fill exactly one u64 word.
+        macro_rules! check {
+            ($E:ty, $reader:ident) => {{
+                let mut words = Vec::<u64>::new();
+                let mut w = BufBitWriter::<$E, _>::new(MemWordWriterVec::new(&mut words));
+                for i in 0..32 {
+                    w.write_minimal_binary(i % 3, 5).unwrap();
+                }
+                drop(w);
+                assert_eq!(words.len(), 1);
+                let mut r = $reader::<$E, _>::new(MemWordReader::new(&words[..]));
+                for i in 0..32 {
+                    assert_eq!(r.read_minimal_binary(5).unwrap(), i % 3);
+                }
+
+                // The last code is the two-bit prefix of a three-bit code.
+                let mut words = Vec::<u64>::new();
+                let mut w = BufBitWriter::<$E, _>::new(MemWordWriterVec::new(&mut words));
+                for _ in 0..31 {
+                    w.write_minimal_binary(0, 5).unwrap();
+                }
+                w.write_bits(0b11, 2).unwrap();
+                drop(w);
+                assert_eq!(words.len(), 1);
+                let mut r = $reader::<$E, _>::new(MemWordReader::new(&words[..]));
+                for _ in 0..31 {
+                    assert_eq!(r.read_minimal_binary(5).unwrap(), 0);
+                }
+                assert!(r.read_minimal_binary(5).is_err());
+            }};
+        }
+        check!(BE, BufBitReader);
+        check!(LE, BufBitReader);
+        check!(BE, BitReader);
+        check!(LE, BitReader);
+    }
+}
