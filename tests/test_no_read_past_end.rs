@@ -73,3 +73,21 @@ fn test_minimal_binary() {
     }
     check_all!(&values, write_minimal_binary(5), read_minimal_binary(5));
 }
+
+#[test]
+fn test_vbyte() {
+    // Codes of every length up to the maximum, padded with one-byte codes to
+    // a multiple of eight bytes, so that the stream ends with a one-byte code.
+    let mut values = vec![0, u64::MAX];
+    let mut bound = 0_u64;
+    for k in 1..9 {
+        bound += 1 << (7 * k);
+        values.extend([bound - 1, bound]);
+    }
+    let len = |v: &[u64]| -> usize { v.iter().map(|&x| byte_len_vbyte(x)).sum() };
+    while len(&values) % 8 != 0 {
+        values.push(0);
+    }
+    check_all!(&values, write_vbyte_be(), read_vbyte_be());
+    check_all!(&values, write_vbyte_le(), read_vbyte_le());
+}

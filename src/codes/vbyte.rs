@@ -142,6 +142,12 @@ pub const fn bit_len_vbyte(n: u64) -> usize {
 /// malformed-input guards in the decoders.
 const MAX_VBYTE_LEN: usize = byte_len_vbyte(u64::MAX);
 
+/// The number of bytes after the first that the decoders read without
+/// branching on the data before falling back to a loop; with the first byte,
+/// they cover codes of up to 2⁷ + 2¹⁴ + 2²¹ + 2²⁸ values, that is, 15/16 of
+/// the implied distribution.
+const UNROLLED_BYTES: usize = 3;
+
 /// Trait for reading big-endian variable-length byte codes.
 ///
 /// Note that the endianness of the code is independent
@@ -163,13 +169,27 @@ impl<E: Endianness, B: BitRead<E>> VByteBeRead<E> for B {
     fn read_vbyte_be(&mut self) -> Result<u64, Self::Error> {
         let mut byte = self.read_bits(8)?;
         let mut value = byte & 0x7F;
+        // A loop exiting at the last byte of the code mispredicts about once
+        // per code, so we first read UNROLLED_BYTES further bytes without
+        // branching on the data, selecting the value: after the last byte of
+        // the code we read zero bits, which never touches the backend, so,
+        // as with the loop, nothing past the code is read.
+        let mut more = byte >> 7 != 0;
+        for _ in 0..UNROLLED_BYTES {
+            byte = self.read_bits(8 * usize::from(more))?;
+            let next = ((value + 1) << 7) | (byte & 0x7F);
+            value = if more { next } else { value };
+            more &= byte >> 7 != 0;
+        }
         // Malformed-input guards, compiled out of release builds: a vbyte
         // code for a u64 has at most MAX_VBYTE_LEN bytes and its value must
         // fit in a u64. The value is mirrored in u128 shadow arithmetic
-        // because the u64 shift below drops overflowing bits silently.
+        // because the u64 shift below drops overflowing bits silently. The
+        // shadow starts from the exact value, as the codes read so far have
+        // at most 1 + UNROLLED_BYTES bytes.
         #[cfg(debug_assertions)]
-        let (mut bytes, mut shadow) = (1_usize, u128::from(byte & 0x7F));
-        while (byte >> 7) != 0 {
+        let (mut bytes, mut shadow) = (1 + UNROLLED_BYTES, u128::from(value));
+        while more {
             value += 1;
             byte = self.read_bits(8)?;
             #[cfg(debug_assertions)]
@@ -187,6 +207,7 @@ impl<E: Endianness, B: BitRead<E>> VByteBeRead<E> for B {
                 );
             }
             value = (value << 7) | (byte & 0x7F);
+            more = byte >> 7 != 0;
         }
         Ok(value)
     }
@@ -195,15 +216,25 @@ impl<E: Endianness, B: BitRead<E>> VByteBeRead<E> for B {
 impl<E: Endianness, B: BitRead<E>> VByteLeRead<E> for B {
     #[inline(always)]
     fn read_vbyte_le(&mut self) -> Result<u64, Self::Error> {
-        let mut result = 0;
-        let mut shift = 0;
+        let mut byte = self.read_bits(8)?;
+        let mut result = byte & 0x7F;
+        // See read_vbyte_be for the reads without branches; byte k of the
+        // code, which adds 2^(7k) for completeness, is at shift 7k.
+        let mut more = byte >> 7 != 0;
+        for k in 1..=UNROLLED_BYTES {
+            byte = self.read_bits(8 * usize::from(more))?;
+            let next = result + (1 << (7 * k)) + ((byte & 0x7F) << (7 * k));
+            result = if more { next } else { result };
+            more &= byte >> 7 != 0;
+        }
+        let mut shift = 7 * UNROLLED_BYTES;
         // Malformed-input guards, compiled out of release builds; see
         // read_vbyte_be. The byte-count assertion also fires before the
         // shift amount can reach 64.
         #[cfg(debug_assertions)]
-        let (mut bytes, mut shadow) = (0_usize, 0_u128);
-        loop {
-            let byte = self.read_bits(8)?;
+        let (mut bytes, mut shadow) = (1 + UNROLLED_BYTES, u128::from(result));
+        while more {
+            byte = self.read_bits(8)?;
             #[cfg(debug_assertions)]
             {
                 bytes += 1;
@@ -212,21 +243,18 @@ impl<E: Endianness, B: BitRead<E>> VByteLeRead<E> for B {
                     "malformed vbyte code: more than {} bytes",
                     MAX_VBYTE_LEN
                 );
-                shadow += u128::from(byte & 0x7F) << shift;
-                if (byte >> 7) != 0 {
-                    shadow += 1_u128 << (shift + 7);
-                }
+            }
+            shift += 7;
+            #[cfg(debug_assertions)]
+            {
+                shadow += (1_u128 << shift) + (u128::from(byte & 0x7F) << shift);
                 debug_assert!(
                     shadow <= u128::from(u64::MAX),
                     "malformed vbyte code: the value does not fit in a u64"
                 );
             }
-            result += (byte & 0x7F) << shift;
-            if (byte >> 7) == 0 {
-                break;
-            }
-            shift += 7;
-            result += 1 << shift;
+            result += (1 << shift) + ((byte & 0x7F) << shift);
+            more = byte >> 7 != 0;
         }
         Ok(result)
     }

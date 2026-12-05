@@ -26,6 +26,12 @@
   than with a test on the data. Reading zero bits never touches the backend, so,
   as before, nothing past the code is read.
 
+- vbyte codes are read faster: after the first byte, `VByteBeRead::read_vbyte_be`
+  and `VByteLeRead::read_vbyte_le` read the next three bytes with reads of eight
+  or zero bits, rather than in a loop whose exit test is unpredictable; longer
+  codes continue in the loop. Reading zero bits never touches the backend, so,
+  as before, nothing past the code is read.
+
 ## [0.10.1] - 2026-07-23
 
 ### Changed
