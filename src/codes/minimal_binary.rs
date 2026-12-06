@@ -43,6 +43,31 @@ pub const fn len_minimal_binary(n: u64, u: u64) -> usize {
     result
 }
 
+/// Returns the minimal binary code of `n` with upper bound `u` as a clean
+/// value and a length, for a single write in stream order.
+///
+/// Long codes are `n + limit` in `l + 1` bits: computing the length from the
+/// data replaces a branch on it, which is unpredictable.
+#[inline(always)]
+pub(crate) fn minimal_binary_word<E: Endianness>(n: u64, u: u64) -> (u64, usize) {
+    debug_assert!(n < u);
+    // Lossless: the binary logarithm of a u64 is less than 64.
+    let l = u.ilog2() as usize;
+    let limit = ((1_u64 << l) << 1).wrapping_sub(u);
+    let long = n >= limit;
+    let len = l + usize::from(long);
+    let to_write = if long { n + limit } else { n };
+    let value = if E::IS_LITTLE {
+        // The last bit of a long code follows its first l bits, so on
+        // little-endian streams it is the highest bit of the value.
+        let s = u64::from(long);
+        (to_write >> s) | ((to_write & s) << l)
+    } else {
+        to_write
+    };
+    (value, len)
+}
+
 /// Trait for reading minimal binary codes.
 pub trait MinimalBinaryRead<E: Endianness>: BitRead<E> {
     #[inline(always)]
@@ -65,19 +90,9 @@ pub trait MinimalBinaryRead<E: Endianness>: BitRead<E> {
 pub trait MinimalBinaryWrite<E: Endianness>: BitWrite<E> {
     #[inline(always)]
     fn write_minimal_binary(&mut self, n: u64, u: u64) -> Result<usize, Self::Error> {
-        debug_assert!(n < u);
-        let l = u.ilog2();
-        let limit = ((1_u64 << l) << 1).wrapping_sub(u);
-
-        if n < limit {
-            self.write_bits(n, l as _)?;
-            Ok(l as usize)
-        } else {
-            let to_write = n + limit;
-            self.write_bits(to_write >> 1, l as _)?;
-            self.write_bits(to_write & 1, 1)?;
-            Ok((l + 1) as usize)
-        }
+        let (value, len) = minimal_binary_word::<E>(n, u);
+        self.write_bits(value, len)?;
+        Ok(len)
     }
 }
 

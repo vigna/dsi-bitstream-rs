@@ -24,6 +24,10 @@
   out of line where it is called from many places, and then every read paid for
   a call and for moving the state of the reader through memory.
 
+- Minimal binary codes are written with a single write of `l` or `l + 1` bits,
+  rather than with a test on the data, which is unpredictable; this speeds up
+  writing Golomb codes whose parameter is not a power of two and ζ codes.
+
 ## [0.10.1] - 2026-07-23
 
 ### Changed
