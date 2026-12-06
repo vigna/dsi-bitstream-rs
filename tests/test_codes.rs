@@ -60,8 +60,12 @@ where
     for i in 1..10_usize {
         codes.push(Codes::Zeta(i));
     }
+    // Powers of two and the two values below them cover, for every code, the
+    // longest codewords written with a single write and the shortest ones
+    // written in parts.
     let vals = (0..64)
         .map(|i| 1 << i)
+        .chain((2..64).flat_map(|i| [(1 << i) - 1, (1 << i) - 2]))
         .chain(0..1024)
         .chain([u64::MAX - 1])
         .collect::<Vec<_>>();

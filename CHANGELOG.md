@@ -24,6 +24,17 @@
   out of line where it is called from many places, and then every read paid for
   a call and for moving the state of the reader through memory.
 
+- Minimal binary codes are written with a single write of `l` or `l + 1` bits,
+  rather than with a test on the data, which is unpredictable; this speeds up
+  writing Golomb codes whose parameter is not a power of two and ζ codes.
+
+- All codes but unary codes are written with a single `write_bits` call when
+  the codeword is shorter than 64 bits (vbyte codes: at most eight bytes),
+  rather than with one call for each of their parts: every call tests whether
+  the bits fit in the bit buffer, and that test is unpredictable when the
+  lengths of the codewords vary. The same holds for ω codes of values beyond
+  the write tables.
+
 ## [0.10.1] - 2026-07-23
 
 ### Changed

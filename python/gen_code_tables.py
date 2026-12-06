@@ -94,42 +94,56 @@ pub fn read_table_%(bo)s<B: BitRead<%(BO)s>>(backend: &mut B) -> Option<(u64, us
 }
 """
 
-write_func_merged_table = """
+write_func_table = """
 /// Writes a value using an encoding table.
 ///
 /// If the result is `Some` the encoding was successful, and
 /// length of the code is returned.
 #[inline(always)]
-#[allow(clippy::unnecessary_cast)]  // rationale: "*bits as u64" is flaky redundant
 pub fn write_table_%(bo)s<B: BitWrite<%(BO)s>>(backend: &mut B, n: u64) -> Result<Option<usize>, B::Error> {
-    // We cannot use .get() here because n is a u64
-    if n >= WRITE_%(BO)s.len() as u64 {
-        return Ok(None);
+    if let Some((bits, len)) = write_word_%(bo)s(n) {
+        backend.write_bits(bits, len)?;
+        return Ok(Some(len));
     }
-    let n = n as usize;
-    let (bits, len) = WRITE_%(BO)s[n];
-    backend.write_bits(bits as u64, len as usize)?;
-    Ok(Some(len as usize))
+    Ok(None)
 }
 """
 
-write_func_two_table = """
-/// Writes a value using an encoding table.
-///
-/// If the result is `Some` the encoding was successful, and
-/// length of the code is returned.
+write_func_merged_table = (
+    """
+/// Returns the code of a value and its length from the encoding table, if
+/// the value is in the table.
 #[inline(always)]
-pub fn write_table_%(bo)s<B: BitWrite<%(BO)s>>(backend: &mut B, n: u64) -> Result<Option<usize>, B::Error> {
+#[allow(clippy::unnecessary_cast)]  // rationale: "*bits as u64" is flaky redundant
+pub fn write_word_%(bo)s(n: u64) -> Option<(u64, usize)> {
     // We cannot use .get() here because n is a u64
     if n >= WRITE_%(BO)s.len() as u64 {
-        return Ok(None);
+        return None;
     }
-    let n = n as usize;
-    let len = WRITE_LEN_%(BO)s[n] as usize;
-    backend.write_bits(WRITE_%(BO)s[n] as u64, len)?;
-    Ok(Some(len))
+    let (bits, len) = WRITE_%(BO)s[n as usize];
+    Some((bits as u64, len as usize))
 }
 """
+    + write_func_table
+)
+
+write_func_two_table = (
+    """
+/// Returns the code of a value and its length from the encoding tables, if
+/// the value is in the tables.
+#[inline(always)]
+#[allow(clippy::unnecessary_cast)]  // rationale: "*bits as u64" is flaky redundant
+pub fn write_word_%(bo)s(n: u64) -> Option<(u64, usize)> {
+    // We cannot use .get() here because n is a u64
+    if n >= WRITE_%(BO)s.len() as u64 {
+        return None;
+    }
+    let n = n as usize;
+    Some((WRITE_%(BO)s[n] as u64, WRITE_LEN_%(BO)s[n] as usize))
+}
+"""
+    + write_func_table
+)
 
 
 def gen_table(
@@ -1164,16 +1178,18 @@ pub fn write_table_le<B: BitWrite<LE>>(backend: &mut B, mut n: u64) -> Result<Op
     let λ = n.ilog2() as usize;
     let bits = WRITE_LE[λ - 1];
     let len = WRITE_LEN_LE[λ - 1] as usize;
-    backend.write_bits(bits as u64, len - 1)?;
-    #[cfg(feature = "checks")]
-    {
-        // Clean up after the lowest λ bits in case checks are enabled
-        n &= u64::MAX >> (u64::BITS - (λ as u32));
-    }
     // Little-endian case: rotate left the lower λ + 1 bits (the bit in
     // position λ is a one) so that the lowest bit can be peeked to find the
     // block.
-    backend.write_bits(n << 1 | 1, λ + 1)?;
+    let block = (n ^ (1 << λ)) << 1 | 1;
+    if len + λ < 64 {
+        // The code of λ - 1 without its final zero, the block, and a final
+        // zero fit in a single write.
+        backend.write_bits(bits as u64 | block << (len - 1), len + λ + 1)?;
+        return Ok(Some(λ + len + 1));
+    }
+    backend.write_bits(bits as u64, len - 1)?;
+    backend.write_bits(block, λ + 1)?;
     backend.write_bits(0, 1)?;
     Ok(Some(λ + len + 1))
 }
@@ -1195,6 +1211,12 @@ pub fn write_table_be<B: BitWrite<BE>>(backend: &mut B, mut n: u64) -> Result<Op
     let λ = n.ilog2() as usize;
     let bits = WRITE_BE[λ - 1];
     let len = WRITE_LEN_BE[λ - 1] as usize;
+    if len + λ < 64 {
+        // The code of λ - 1 without its final zero, the block, and a final
+        // zero fit in a single write.
+        backend.write_bits((bits as u64 >> 1) << (λ + 2) | n << 1, len + λ + 1)?;
+        return Ok(Some(λ + len + 1));
+    }
     backend.write_bits(bits as u64 >> 1, len - 1)?;
     backend.write_bits(n, λ + 1)?;
     backend.write_bits(0, 1)?;

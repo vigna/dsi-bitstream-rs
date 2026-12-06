@@ -42,7 +42,10 @@
 //! [Run-length encodings (Corresp.)]: https://doi.org/10.1109/TIT.1966.1053907
 //! [Optimal source codes for geometrically distributed integer alphabets (Corresp.)]: https://doi.org/10.1109/TIT.1975.1055357
 
-use super::minimal_binary::{MinimalBinaryRead, MinimalBinaryWrite, len_minimal_binary};
+use super::minimal_binary::{
+    MinimalBinaryRead, MinimalBinaryWrite, len_minimal_binary, minimal_binary_word,
+};
+use super::{concat, unary_word};
 use crate::traits::*;
 
 /// Returns the length of the Golomb code for `n` with modulus `b`.
@@ -72,7 +75,16 @@ pub trait GolombRead<E: Endianness>: BitRead<E> + MinimalBinaryRead<E> {
 pub trait GolombWrite<E: Endianness>: BitWrite<E> + MinimalBinaryWrite<E> {
     #[inline(always)]
     fn write_golomb(&mut self, n: u64, b: u64) -> Result<usize, Self::Error> {
-        Ok(self.write_unary(n / b)? + self.write_minimal_binary(n % b, b)?)
+        let (mb, mb_len) = minimal_binary_word::<E>(n % b, b);
+        if let Ok(q) = usize::try_from(n / b) {
+            if q < 63_usize.saturating_sub(mb_len) {
+                // The whole code fits in a single write.
+                let (u, u_len) = unary_word::<E>(q);
+                self.write_bits(concat::<E>(u, u_len, mb, mb_len), u_len + mb_len)?;
+                return Ok(u_len + mb_len);
+            }
+        }
+        Ok(self.write_unary(n / b)? + self.write_bits(mb, mb_len)?)
     }
 }
 

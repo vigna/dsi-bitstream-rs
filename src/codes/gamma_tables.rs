@@ -26,20 +26,30 @@ pub fn read_table_le<B: BitRead<LE>>(backend: &mut B) -> Option<(u64, usize)> {
     None
 }
 
+/// Returns the code of a value and its length from the encoding tables, if
+/// the value is in the tables.
+#[inline(always)]
+#[allow(clippy::unnecessary_cast)] // rationale: "*bits as u64" is flaky redundant
+pub fn write_word_le(n: u64) -> Option<(u64, usize)> {
+    // We cannot use .get() here because n is a u64
+    if n >= WRITE_LE.len() as u64 {
+        return None;
+    }
+    let n = n as usize;
+    Some((WRITE_LE[n] as u64, WRITE_LEN_LE[n] as usize))
+}
+
 /// Writes a value using an encoding table.
 ///
 /// If the result is `Some` the encoding was successful, and
 /// length of the code is returned.
 #[inline(always)]
 pub fn write_table_le<B: BitWrite<LE>>(backend: &mut B, n: u64) -> Result<Option<usize>, B::Error> {
-    // We cannot use .get() here because n is a u64
-    if n >= WRITE_LE.len() as u64 {
-        return Ok(None);
+    if let Some((bits, len)) = write_word_le(n) {
+        backend.write_bits(bits, len)?;
+        return Ok(Some(len));
     }
-    let n = n as usize;
-    let len = WRITE_LEN_LE[n] as usize;
-    backend.write_bits(WRITE_LE[n] as u64, len)?;
-    Ok(Some(len))
+    Ok(None)
 }
 
 /// Reads a value using a decoding table.
@@ -59,20 +69,30 @@ pub fn read_table_be<B: BitRead<BE>>(backend: &mut B) -> Option<(u64, usize)> {
     None
 }
 
+/// Returns the code of a value and its length from the encoding tables, if
+/// the value is in the tables.
+#[inline(always)]
+#[allow(clippy::unnecessary_cast)] // rationale: "*bits as u64" is flaky redundant
+pub fn write_word_be(n: u64) -> Option<(u64, usize)> {
+    // We cannot use .get() here because n is a u64
+    if n >= WRITE_BE.len() as u64 {
+        return None;
+    }
+    let n = n as usize;
+    Some((WRITE_BE[n] as u64, WRITE_LEN_BE[n] as usize))
+}
+
 /// Writes a value using an encoding table.
 ///
 /// If the result is `Some` the encoding was successful, and
 /// length of the code is returned.
 #[inline(always)]
 pub fn write_table_be<B: BitWrite<BE>>(backend: &mut B, n: u64) -> Result<Option<usize>, B::Error> {
-    // We cannot use .get() here because n is a u64
-    if n >= WRITE_BE.len() as u64 {
-        return Ok(None);
+    if let Some((bits, len)) = write_word_be(n) {
+        backend.write_bits(bits, len)?;
+        return Ok(Some(len));
     }
-    let n = n as usize;
-    let len = WRITE_LEN_BE[n] as usize;
-    backend.write_bits(WRITE_BE[n] as u64, len)?;
-    Ok(Some(len))
+    Ok(None)
 }
 /// The len we assign to a code that cannot be decoded through the table
 pub const MISSING_VALUE_LEN_BE: u8 = 10;

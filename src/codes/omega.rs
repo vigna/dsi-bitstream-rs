@@ -67,7 +67,7 @@
 //! [ζ]: super::zeta
 //! [Universal codeword sets and representations of the integers]: https://doi.org/10.1109/TIT.1975.1055349
 
-use crate::codes::omega_tables;
+use crate::codes::{concat, omega_tables};
 use crate::traits::*;
 use num_primitive::PrimitiveNumber;
 
@@ -229,6 +229,10 @@ impl<B: BitWrite<BE>> OmegaWriteParam<BE> for B {
                 return Ok(len);
             }
         }
+        if let Some((value, len)) = omega_word::<BE>(n + 1) {
+            self.write_bits(value, len)?;
+            return Ok(len);
+        }
         Ok(recursive_omega_write::<BE, _>(n + 1, self)? + self.write_bits(0, 1)?)
     }
 }
@@ -242,8 +246,42 @@ impl<B: BitWrite<LE>> OmegaWriteParam<LE> for B {
                 return Ok(len);
             }
         }
+        if let Some((value, len)) = omega_word::<LE>(n + 1) {
+            self.write_bits(value, len)?;
+            return Ok(len);
+        }
         Ok(recursive_omega_write::<LE, _>(n + 1, self)? + self.write_bits(0, 1)?)
     }
+}
+
+/// Returns the ω code of `n - 1` as a clean value and a length, for a single
+/// write in stream order, if the code is shorter than 64 bits.
+///
+/// The groups are those of [`recursive_omega_write`], accumulated from the
+/// last one (the terminating zero) to the first.
+#[inline(always)]
+fn omega_word<E: Endianness>(n: u64) -> Option<(u64, usize)> {
+    let mut m = n;
+    let mut value = 0_u64;
+    let mut len = 1_usize;
+    while m > 1 {
+        // Lossless: the binary logarithm of a u64 is less than 64.
+        let λ = m.ilog2() as usize;
+        if len + λ + 1 >= 64 {
+            return None;
+        }
+        let group = if E::IS_LITTLE {
+            // Rotate left the lower λ + 1 bits, as in recursive_omega_write.
+            ((m ^ (1 << λ)) << 1) | 1
+        } else {
+            m
+        };
+        value = concat::<E>(group, λ + 1, value, len);
+        len += λ + 1;
+        // Lossless: λ < 64.
+        m = λ as u64;
+    }
+    Some((value, len))
 }
 
 #[inline(always)]

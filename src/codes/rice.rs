@@ -67,11 +67,34 @@ pub trait RiceRead<E: Endianness>: BitRead<E> {
     }
 }
 
+/// Returns the Rice code of `n` as a clean value and a length, for a single
+/// write in stream order, if the code is shorter than 64 bits.
+#[inline(always)]
+pub(crate) fn rice_word<E: Endianness>(n: u64, log2_b: usize) -> Option<(u64, usize)> {
+    debug_assert!(log2_b < 64);
+    let q = usize::try_from(n >> log2_b).ok()?;
+    if q >= 63 - log2_b {
+        return None;
+    }
+    // q zeros, a one, and the log2_b low bits of n.
+    let (u, u_len) = crate::codes::unary_word::<E>(q);
+    let low = n & ((1_u64 << log2_b) - 1);
+    Some((
+        crate::codes::concat::<E>(u, u_len, low, log2_b),
+        u_len + log2_b,
+    ))
+}
+
 /// Trait for writing Rice codes.
 pub trait RiceWrite<E: Endianness>: BitWrite<E> {
     #[inline(always)]
     fn write_rice(&mut self, n: u64, log2_b: usize) -> Result<usize, Self::Error> {
         debug_assert!(log2_b < 64);
+
+        if let Some((value, len)) = rice_word::<E>(n, log2_b) {
+            self.write_bits(value, len)?;
+            return Ok(len);
+        }
 
         let mut written_bits = self.write_unary(n >> log2_b)?;
         #[cfg(feature = "checks")]

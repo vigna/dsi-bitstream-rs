@@ -164,6 +164,47 @@ impl<B: BitWrite<LE>> GammaWriteParam<LE> for B {
     }
 }
 
+/// Returns the γ code of `n` as a clean value and a length, for a single
+/// write in stream order, if the code is shorter than 64 bits.
+#[inline(always)]
+pub(crate) fn gamma_word<E: Endianness>(n: u64) -> Option<(u64, usize)> {
+    debug_assert!(n < u64::MAX);
+    let n = n + 1;
+    let λ = n.ilog2();
+    if λ >= 32 {
+        return None;
+    }
+    // λ zeros followed by the λ + 1 bits of n.
+    let len = 2 * λ + 1;
+    let value = if E::IS_LITTLE {
+        // λ zeros, a one, then the λ low bits of n.
+        ((n ^ (1 << λ)) << (λ + 1)) | (1 << λ)
+    } else {
+        n
+    };
+    // Lossless: len < 64.
+    Some((value, len as usize))
+}
+
+/// Returns the γ code of `n` as [`gamma_word`] does, but from the write
+/// tables if `USE_TABLE` and `n` is in them.
+#[inline(always)]
+pub(crate) fn gamma_word_param<E: Endianness, const USE_TABLE: bool>(
+    n: u64,
+) -> Option<(u64, usize)> {
+    if USE_TABLE {
+        let word = if E::IS_LITTLE {
+            gamma_tables::write_word_le(n)
+        } else {
+            gamma_tables::write_word_be(n)
+        };
+        if word.is_some() {
+            return word;
+        }
+    }
+    gamma_word::<E>(n)
+}
+
 /// Default, internal non-table based implementation that works
 /// for any endianness.
 #[inline(always)]
@@ -171,6 +212,10 @@ fn default_write_gamma<E: Endianness, B: BitWrite<E>>(
     backend: &mut B,
     mut n: u64,
 ) -> Result<usize, B::Error> {
+    if let Some((value, len)) = gamma_word::<E>(n) {
+        return backend.write_bits(value, len);
+    }
+
     debug_assert!(n < u64::MAX);
     n += 1;
     let λ = n.ilog2();

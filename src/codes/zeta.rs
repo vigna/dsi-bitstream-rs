@@ -37,7 +37,8 @@
 //! [subtle problems with endianness]: crate::codes
 //! [Codes for the World–Wide Web]: https://doi.org/10.1080/15427951.2005.10129113
 
-use super::{MinimalBinaryWrite, len_minimal_binary, zeta_tables};
+use super::minimal_binary::minimal_binary_word;
+use super::{concat, len_minimal_binary, unary_word, zeta_tables};
 use crate::traits::*;
 
 /// Returns the length of the ζ code with parameter `k` for `n`.
@@ -244,12 +245,20 @@ fn default_write_zeta<E: Endianness, B: BitWrite<E>>(
     debug_assert!(k >= 1);
     debug_assert!(n < u64::MAX);
     n += 1;
+    // Lossless: the binary logarithm of a u64 is less than 64.
     let h = n.ilog2() as usize / k;
     let l = 1 << (h * k);
 
     debug_assert!(l <= n, "{} <= {}", l, n);
 
-    // Write the code
-    Ok(backend.write_unary(h as u64)?
-        + backend.write_minimal_binary(n - l, (l << k).wrapping_sub(l))?)
+    let (mb, mb_len) = minimal_binary_word::<E>(n - l, (l << k).wrapping_sub(l));
+    if h + 1 + mb_len < 64 {
+        // The whole code fits in a single write.
+        let (u, u_len) = unary_word::<E>(h);
+        backend.write_bits(concat::<E>(u, u_len, mb, mb_len), u_len + mb_len)?;
+        return Ok(u_len + mb_len);
+    }
+
+    // Lossless: h < 64.
+    Ok(backend.write_unary(h as u64)? + backend.write_bits(mb, mb_len)?)
 }
