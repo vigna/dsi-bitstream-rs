@@ -90,6 +90,10 @@ macro_rules! bench_code_tables {
                         for &value in data_ref {
                             black_box(w.$write_fn::<$($table_param),*>(value).unwrap());
                         }
+                        // Flush and observe the buffer, so that the compiler
+                        // cannot drop the computation of the bits written.
+                        drop(w);
+                        black_box(&buffer);
                     });
                 });
             }
@@ -106,6 +110,8 @@ macro_rules! bench_code_tables {
                         for &value in data_ref {
                             black_box(w.$write_fn::<$($table_param),*>(value).unwrap());
                         }
+                        drop(w);
+                        black_box(&buffer);
                     });
                 });
             }

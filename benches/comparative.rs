@@ -97,6 +97,10 @@ macro_rules! bench_comp {
                         for &value in data_ref {
                             black_box(w.$write_method(value, $($wargs),*).unwrap());
                         }
+                        // Flush and observe the buffer, so that the compiler
+                        // cannot drop the computation of the bits written.
+                        drop(w);
+                        black_box(&buffer);
                     });
                 });
             }
@@ -112,6 +116,8 @@ macro_rules! bench_comp {
                         for &value in data_ref {
                             black_box(w.$write_method(value, $($wargs),*).unwrap());
                         }
+                        drop(w);
+                        black_box(&buffer);
                     });
                 });
             }
