@@ -85,16 +85,18 @@ pub fn write_table_le<B: BitWrite<LE>>(
     let λ = n.ilog2() as usize;
     let bits = WRITE_LE[λ - 1];
     let len = WRITE_LEN_LE[λ - 1] as usize;
-    backend.write_bits(bits as u64, len - 1)?;
-    #[cfg(feature = "checks")]
-    {
-        // Clean up after the lowest λ bits in case checks are enabled
-        n &= u64::MAX >> (u64::BITS - (λ as u32));
-    }
     // Little-endian case: rotate left the lower λ + 1 bits (the bit in
     // position λ is a one) so that the lowest bit can be peeked to find the
     // block.
-    backend.write_bits(n << 1 | 1, λ + 1)?;
+    let block = (n ^ (1 << λ)) << 1 | 1;
+    if len + λ < 64 {
+        // The code of λ - 1 without its final zero, the block, and a final
+        // zero fit in a single write.
+        backend.write_bits(bits as u64 | block << (len - 1), len + λ + 1)?;
+        return Ok(Some(λ + len + 1));
+    }
+    backend.write_bits(bits as u64, len - 1)?;
+    backend.write_bits(block, λ + 1)?;
     backend.write_bits(0, 1)?;
     Ok(Some(λ + len + 1))
 }
@@ -119,6 +121,12 @@ pub fn write_table_be<B: BitWrite<BE>>(
     let λ = n.ilog2() as usize;
     let bits = WRITE_BE[λ - 1];
     let len = WRITE_LEN_BE[λ - 1] as usize;
+    if len + λ < 64 {
+        // The code of λ - 1 without its final zero, the block, and a final
+        // zero fit in a single write.
+        backend.write_bits((bits as u64 >> 1) << (λ + 2) | n << 1, len + λ + 1)?;
+        return Ok(Some(λ + len + 1));
+    }
     backend.write_bits(bits as u64 >> 1, len - 1)?;
     backend.write_bits(n, λ + 1)?;
     backend.write_bits(0, 1)?;

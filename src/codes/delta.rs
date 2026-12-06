@@ -40,8 +40,8 @@
 //! [ω]: super::omega
 //! [Universal codeword sets and representations of the integers]: https://doi.org/10.1109/TIT.1975.1055349
 
-use super::delta_tables;
-use super::gamma::{GammaReadParam, GammaWriteParam, len_gamma_param};
+use super::gamma::{GammaReadParam, GammaWriteParam, gamma_word_param, len_gamma_param};
+use super::{concat, delta_tables};
 use crate::traits::*;
 
 /// Returns the length of the δ code for `n`.
@@ -224,6 +224,17 @@ fn default_write_delta<E: Endianness, B: GammaWriteParam<E>, const USE_GAMMA_TAB
     debug_assert!(n < u64::MAX);
     n += 1;
     let λ = n.ilog2();
+
+    // Lossless: λ < 64.
+    let λ_usize = λ as usize;
+    if let Some((g, g_len)) = gamma_word_param::<E, USE_GAMMA_TABLE>(u64::from(λ)) {
+        if g_len + λ_usize < 64 {
+            // The whole code fits in a single write.
+            let low = n ^ (1 << λ);
+            backend.write_bits(concat::<E>(g, g_len, low, λ_usize), g_len + λ_usize)?;
+            return Ok(g_len + λ_usize);
+        }
+    }
 
     #[cfg(feature = "checks")]
     {

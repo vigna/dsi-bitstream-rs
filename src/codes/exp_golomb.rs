@@ -29,7 +29,8 @@
 //! [H.264 (MPEG-4)]: https://en.wikipedia.org/wiki/Advanced_Video_Coding
 //! [H.265]: https://en.wikipedia.org/wiki/High_Efficiency_Video_Coding
 
-use super::gamma::{GammaRead, GammaWrite, len_gamma};
+use super::concat;
+use super::gamma::{GammaRead, GammaWrite, gamma_word_param, len_gamma};
 use crate::traits::*;
 
 /// Returns the length of the exponential Golomb code for `n` with parameter `k`.
@@ -54,6 +55,16 @@ pub trait ExpGolombWrite<E: Endianness>: GammaWrite<E> {
     #[inline(always)]
     fn write_exp_golomb(&mut self, n: u64, k: usize) -> Result<usize, Self::Error> {
         debug_assert!(k < 64);
+        // The γ part comes from the γ write tables when it is in them, as
+        // with the default write parameters.
+        if let Some((g, g_len)) = gamma_word_param::<E, true>(n >> k) {
+            if g_len + k < 64 {
+                // The whole code fits in a single write.
+                let low = n & ((1_u64 << k) - 1);
+                self.write_bits(concat::<E>(g, g_len, low, k), g_len + k)?;
+                return Ok(g_len + k);
+            }
+        }
         let mut written_bits = self.write_gamma(n >> k)?;
         #[cfg(feature = "checks")]
         {

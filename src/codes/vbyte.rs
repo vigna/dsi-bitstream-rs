@@ -232,6 +232,63 @@ impl<E: Endianness, B: BitRead<E>> VByteLeRead<E> for B {
     }
 }
 
+/// The first value whose vbyte code has `h + 1` bytes, for `h` in [0 . . 8].
+const VBYTE_FIRST: [u64; 9] = {
+    let mut first = [0_u64; 9];
+    let mut h = 1;
+    while h < 9 {
+        first[h] = first[h - 1] + (1 << (7 * h));
+        h += 1;
+    }
+    first
+};
+
+/// Returns the vbyte code of `n`, with big-endian (`CODE_BE`) or
+/// little-endian byte order, as the value and the length of a single write in
+/// stream order, if the code has at most eight bytes.
+///
+/// The code of a value with `h + 1` bytes contains the 7-bit groups of the
+/// offset of the value from the first value with `h + 1` bytes, with
+/// continuation bits on all bytes but the last one.
+#[inline(always)]
+fn vbyte_word<E: Endianness, const CODE_BE: bool>(n: u64) -> Option<(u64, usize)> {
+    if n >= VBYTE_FIRST[8] {
+        return None;
+    }
+    // Values with h + 1 bytes are in [FIRST[h] . . FIRST[h + 1]), and
+    // 2^(7h) <= FIRST[h] < 2^(7h + 1), so the number of bytes follows from
+    // the binary logarithm with at most one correction.
+    // Lossless: the binary logarithm of a u64 is less than 64.
+    let h = (n | 1).ilog2() as usize / 7;
+    let h = h - usize::from(n < VBYTE_FIRST[h]);
+    let bytes = h + 1;
+    // Spread the eight 7-bit groups of the offset over the eight bytes of a
+    // word, lowest group in the lowest byte.
+    let x = n - VBYTE_FIRST[bytes - 1];
+    let x = (x & 0x0000_0000_0FFF_FFFF) | ((x & 0x00FF_FFFF_F000_0000) << 4);
+    let x = (x & 0x0000_3FFF_0000_3FFF) | ((x & 0x0FFF_C000_0FFF_C000) << 2);
+    let x = (x & 0x007F_007F_007F_007F) | ((x & 0x3F80_3F80_3F80_3F80) << 1);
+    let len = 8 * bytes;
+    let low_bytes = u64::MAX >> (64 - len);
+    // With the lowest group in the lowest byte, the last byte of a
+    // big-endian code is the lowest one, and that of a little-endian code is
+    // the highest one.
+    let cont = if CODE_BE {
+        0x8080_8080_8080_8080 & low_bytes & !0xFF
+    } else {
+        0x8080_8080_8080_8080 & (low_bytes >> 8)
+    };
+    let value = x | cont;
+    // A write emits the highest bits first on big-endian streams, and the
+    // lowest bits first on little-endian streams; the first byte of a
+    // big-endian code is the highest one.
+    Some(if CODE_BE != E::IS_LITTLE {
+        (value, len)
+    } else {
+        (value.swap_bytes() >> (64 - len), len)
+    })
+}
+
 /// Trait for writing big-endian variable-length byte codes.
 ///
 /// Note that the endianness of the code is independent
@@ -250,6 +307,10 @@ pub trait VByteLeWrite<E: Endianness>: BitWrite<E> {
 impl<E: Endianness, B: BitWrite<E>> VByteBeWrite<E> for B {
     #[inline(always)]
     fn write_vbyte_be(&mut self, mut n: u64) -> Result<usize, Self::Error> {
+        if let Some((value, len)) = vbyte_word::<E, true>(n) {
+            self.write_bits(value, len)?;
+            return Ok(len);
+        }
         let mut buf = [0u8; 10];
         let mut pos = buf.len() - 1;
         buf[pos] = (n & 0x7F) as u8;
@@ -271,6 +332,10 @@ impl<E: Endianness, B: BitWrite<E>> VByteBeWrite<E> for B {
 impl<E: Endianness, B: BitWrite<E>> VByteLeWrite<E> for B {
     #[inline(always)]
     fn write_vbyte_le(&mut self, mut n: u64) -> Result<usize, Self::Error> {
+        if let Some((value, len)) = vbyte_word::<E, false>(n) {
+            self.write_bits(value, len)?;
+            return Ok(len);
+        }
         let mut len = 1;
         loop {
             let byte = (n & 0x7F) as u8;

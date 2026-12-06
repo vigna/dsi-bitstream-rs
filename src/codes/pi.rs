@@ -56,7 +56,8 @@
 
 use crate::traits::*;
 
-use super::{RiceRead, RiceWrite, len_rice, pi_tables};
+use super::rice::rice_word;
+use super::{RiceRead, RiceWrite, concat, len_rice, pi_tables};
 
 /// Returns the length of the π code with parameter `k` for `n`.
 #[must_use]
@@ -251,7 +252,18 @@ fn default_write_pi<E: Endianness, B: BitWrite<E>>(
     debug_assert!(n < u64::MAX);
 
     n += 1;
+    // Lossless: the binary logarithm of a u64 is less than 64.
     let λ = n.ilog2() as usize;
+
+    // Lossless: λ < 64.
+    if let Some((r, r_len)) = rice_word::<E>(λ as u64, k) {
+        if r_len + λ < 64 {
+            // The whole code fits in a single write.
+            let low = n ^ (1 << λ);
+            backend.write_bits(concat::<E>(r, r_len, low, λ), r_len + λ)?;
+            return Ok(r_len + λ);
+        }
+    }
 
     #[cfg(feature = "checks")]
     {

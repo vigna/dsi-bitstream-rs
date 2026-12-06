@@ -28,6 +28,13 @@
   rather than with a test on the data, which is unpredictable; this speeds up
   writing Golomb codes whose parameter is not a power of two and ζ codes.
 
+- All codes but unary codes are written with a single `write_bits` call when
+  the codeword is shorter than 64 bits (vbyte codes: at most eight bytes),
+  rather than with one call for each of their parts: every call tests whether
+  the bits fit in the bit buffer, and that test is unpredictable when the
+  lengths of the codewords vary. The same holds for ω codes of values beyond
+  the write tables.
+
 ## [0.10.1] - 2026-07-23
 
 ### Changed
