@@ -48,6 +48,12 @@
 - The table generator rejects parameters other than 2 for π₂ and 3 for ζ₃,
   rather than emitting incompatible tables for those fixed codes.
 
+- In debug builds, the decoders of ω, ζ, exponential Golomb, and Rice codes
+  panic on malformed codewords whose block length, unary part, or quotient
+  cannot be represented, rather than returning a wrong value; ω and ζ now check
+  the decoded length before narrowing it to `usize`, which on 32-bit targets
+  could hide it. Release builds are unchanged.
+
 ## [0.10.1] - 2026-07-23
 
 ### Changed
