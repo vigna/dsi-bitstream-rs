@@ -311,11 +311,7 @@ impl CodeLen for Codes {
     #[inline]
     fn len(&self, n: u64) -> usize {
         match self.canonicalize() {
-            // The checked conversion avoids truncation on 32-bit platforms
-            Codes::Unary => n
-                .checked_add(1)
-                .and_then(|len| usize::try_from(len).ok())
-                .expect("unary code length does not fit in a usize"),
+            Codes::Unary => len_unary(n),
             Codes::Gamma => len_gamma(n),
             Codes::Delta => len_delta(n),
             Codes::Omega => len_omega(n),

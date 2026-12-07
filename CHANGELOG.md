@@ -33,6 +33,9 @@
 - On 32-bit platforms, `CodesStats::bits_for` no longer reports the total
   for a smaller Golomb modulus when asked about an untracked large modulus.
 
+- `ConstCode` now rejects unary lengths that exceed `usize::MAX`, as the
+  dynamic and function-pointer length implementations already did.
+
 ## [0.10.1] - 2026-07-23
 
 ### Changed
