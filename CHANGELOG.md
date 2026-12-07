@@ -46,6 +46,11 @@
   made at compile time for each modulus; modulus 9 keeps the test on the data,
   which is faster for it.
 
+### Fixed
+
+- After a multiword `BufBitWriter::write_bits` fails, flushing no longer
+  retries bits that the backend already accepted.
+
 ## [0.10.1] - 2026-07-23
 
 ### Changed

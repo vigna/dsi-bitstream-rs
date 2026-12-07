@@ -238,8 +238,11 @@ where
 
         for _ in 0..to_write / (Self::WORD_BITS) {
             to_write -= Self::WORD_BITS;
-            self.backend
-                .write_word((value >> to_write).as_to().to_be())?;
+            if let Err(error) = self.backend.write_word((value >> to_write).as_to().to_be()) {
+                // The first word already consumed all previously buffered bits.
+                self.space_left_in_buffer = Self::WORD_BITS;
+                return Err(error);
+            }
         }
 
         self.space_left_in_buffer = Self::WORD_BITS - to_write;
@@ -387,7 +390,11 @@ where
         value = value >> (self.space_left_in_buffer - 1) >> 1;
 
         for _ in 0..to_write / (Self::WORD_BITS) {
-            self.backend.write_word(value.as_to().to_le())?;
+            if let Err(error) = self.backend.write_word(value.as_to().to_le()) {
+                // The first word already consumed all previously buffered bits.
+                self.space_left_in_buffer = Self::WORD_BITS;
+                return Err(error);
+            }
             // This cannot be executed with WW::Word::BITS >= 64
             value >>= WW::Word::BITS;
         }
