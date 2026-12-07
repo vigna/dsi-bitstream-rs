@@ -39,6 +39,9 @@
 - `DispatchError::UnsupportedCode` now identifies the original descriptor
   for function-pointer dispatch as well as for code-constant conversion.
 
+- Comparative benchmark plots now show a code even when results are available
+  for only one endianness.
+
 ## [0.10.1] - 2026-07-23
 
 ### Changed
