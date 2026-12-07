@@ -24,6 +24,12 @@
   out of line where it is called from many places, and then every read paid for
   a call and for moving the state of the reader through memory.
 
+### Fixed
+
+- `CodesStats` and `CodesStatsWrapper` count `u64::MAX` for codes that support
+  it, including the 80-bit VByte encoding. Totals for codes that cannot
+  represent the value saturate instead of panicking.
+
 ## [0.10.1] - 2026-07-23
 
 ### Changed

@@ -136,13 +136,8 @@ impl<
 
     /// Update the stats with `count` occurrences of `n` and return `n` for convenience.
     ///
-    /// # Panics
-    ///
-    /// If `n` is [`u64::MAX`]: the totals for every code are updated on each
-    /// call, and some code-length helpers (e.g. `len_gamma`) reject
-    /// [`u64::MAX`] because they compute `n + 1` -- even though other codes
-    /// (VByte, Golomb with b > 1, Rice/exp-Golomb with k > 0) could
-    /// represent it.
+    /// Totals saturate at [`u64::MAX`]. A code that cannot represent `n`
+    /// also receives that total; the remaining codes are counted normally.
     #[inline]
     pub fn update_many(&mut self, n: u64, count: u64) -> u64 {
         // No occurrences: record nothing.
@@ -151,43 +146,55 @@ impl<
         }
         self.total = self.total.saturating_add(count);
 
-        // Saturating arithmetic: an overflowing total means the code is
-        // impractically large for this data, so it saturates (and never wins
-        // best_code) instead of panicking (debug) or wrapping to a small,
-        // wrongly-winning value (release).
-        self.unary = self.unary.saturating_add((n + 1).saturating_mul(count));
-        self.gamma = self
-            .gamma
-            .saturating_add((len_gamma(n) as u64).saturating_mul(count));
-        self.delta = self
-            .delta
-            .saturating_add((len_delta(n) as u64).saturating_mul(count));
-        self.omega = self
-            .omega
-            .saturating_add((len_omega(n) as u64).saturating_mul(count));
-        self.vbyte = self
-            .vbyte
-            .saturating_add((bit_len_vbyte(n) as u64).saturating_mul(count));
-        for (k, val) in self.zeta.iter_mut().enumerate() {
-            *val = val.saturating_add((len_zeta(n, (k + 1) as _) as u64).saturating_mul(count));
+        let bits = |len| u64::try_from(len).unwrap_or(u64::MAX).saturating_mul(count);
+        let unary = n.saturating_add(1).saturating_mul(count);
+        self.unary = self.unary.saturating_add(unary);
+
+        // These families encode n + 1 and cannot represent 2⁶⁴ − 1.
+        let gamma = if n == u64::MAX {
+            self.delta = u64::MAX;
+            self.omega = u64::MAX;
+            self.zeta.fill(u64::MAX);
+            self.pi.fill(u64::MAX);
+            u64::MAX
+        } else {
+            self.delta = self.delta.saturating_add(bits(len_delta(n)));
+            self.omega = self.omega.saturating_add(bits(len_omega(n)));
+            for (k, val) in self.zeta.iter_mut().enumerate() {
+                *val = val.saturating_add(bits(len_zeta(n, k + 1)));
+            }
+            for (k, val) in self.pi.iter_mut().enumerate() {
+                *val = val.saturating_add(bits(len_pi(n, k + 2)));
+            }
+            bits(len_gamma(n))
+        };
+        self.gamma = self.gamma.saturating_add(gamma);
+        self.vbyte = self.vbyte.saturating_add(bits(bit_len_vbyte(n)));
+
+        // Golomb(1) and Rice(0) are unary; ExpGolomb(0) is gamma.
+        if let Some(val) = self.golomb.first_mut() {
+            *val = val.saturating_add(unary);
         }
-        for (b, val) in self.golomb.iter_mut().enumerate() {
+        if let Some(val) = self.rice.first_mut() {
+            *val = val.saturating_add(unary);
+        }
+        if let Some(val) = self.exp_golomb.first_mut() {
+            *val = val.saturating_add(gamma);
+        }
+        for (b, val) in self.golomb.iter_mut().enumerate().skip(1) {
             // Length in u64 to avoid truncating n / b on 32-bit targets, where
             // len_golomb's usize return can drop high bits.
             let b = (b + 1) as u64;
             let len = (n / b) + 1 + len_minimal_binary(n % b, b) as u64;
             *val = val.saturating_add(len.saturating_mul(count));
         }
-        for (k, val) in self.exp_golomb.iter_mut().enumerate() {
-            *val = val.saturating_add((len_exp_golomb(n, k as _) as u64).saturating_mul(count));
+        for (k, val) in self.exp_golomb.iter_mut().enumerate().skip(1) {
+            *val = val.saturating_add(bits(len_exp_golomb(n, k)));
         }
-        for (log2_b, val) in self.rice.iter_mut().enumerate() {
+        for (log2_b, val) in self.rice.iter_mut().enumerate().skip(1) {
             // Length in u64 to avoid truncating n >> log2_b on 32-bit targets.
             let len = (n >> log2_b) + 1 + log2_b as u64;
             *val = val.saturating_add(len.saturating_mul(count));
-        }
-        for (k, val) in self.pi.iter_mut().enumerate() {
-            *val = val.saturating_add((len_pi(n, (k + 2) as _) as u64).saturating_mul(count));
         }
         n
     }
@@ -691,13 +698,46 @@ mod robustness_tests {
     use super::*;
 
     #[test]
-    #[should_panic]
-    fn u64_max_panics_as_documented() {
+    fn count_max_where_representable() {
         let mut stats: CodesStats = CodesStats::default();
-        // update evaluates every code's length helper, and helpers such as
-        // len_gamma reject u64::MAX (they compute n + 1); the documented
-        // contract is a panic.
         stats.update(u64::MAX);
+        assert_eq!(stats.total, 1);
+        assert_eq!(stats.vbyte, 80);
+        assert_eq!(stats.unary, u64::MAX);
+        assert_eq!(stats.gamma, u64::MAX);
+        assert_eq!(stats.delta, u64::MAX);
+        assert_eq!(stats.omega, u64::MAX);
+        assert_eq!(stats.zeta, [u64::MAX; 10]);
+        assert_eq!(stats.pi, [u64::MAX; 10]);
+        assert_eq!(stats.golomb[0], u64::MAX);
+        assert_eq!(stats.rice[0], u64::MAX);
+        assert_eq!(stats.exp_golomb[0], u64::MAX);
+        assert_eq!(stats.golomb[1], (1 << 63) + 1);
+        assert_eq!(stats.rice[1], (1 << 63) + 1);
+        assert_eq!(stats.exp_golomb[1], 128);
+    }
+
+    #[test]
+    #[cfg(feature = "std")]
+    fn wrapper_counts_max_on_static_and_dynamic_paths() {
+        use crate::prelude::*;
+
+        let code: CodesStatsWrapper<_> = CodesStatsWrapper::new(Codes::VByteBe);
+        let mut words = Vec::<u32>::new();
+        let mut writer = BufBitWriter::<BE, _>::new(MemWordWriterVec::new(&mut words));
+        assert_eq!(
+            DynamicCodeWrite::write(&code, &mut writer, u64::MAX),
+            Ok(80)
+        );
+        assert_eq!(StaticCodeWrite::write(&code, &mut writer, u64::MAX), Ok(80));
+        drop(writer);
+
+        let mut reader = BufBitReader::<BE, _>::new(MemWordReader::new_inf(words));
+        assert_eq!(DynamicCodeRead::read(&code, &mut reader), Ok(u64::MAX));
+        assert_eq!(StaticCodeRead::read(&code, &mut reader), Ok(u64::MAX));
+        let (_, stats) = code.into_inner();
+        assert_eq!(stats.total, 4);
+        assert_eq!(stats.vbyte, 320);
     }
 
     #[test]
