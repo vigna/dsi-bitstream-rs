@@ -312,7 +312,10 @@ impl<
             Codes::Omega => Some(self.omega),
             Codes::VByteBe | Codes::VByteLe => Some(self.vbyte),
             Codes::Zeta(k) => self.zeta.get(k.checked_sub(1)?).copied(),
-            Codes::Golomb(b) => self.golomb.get(b.checked_sub(1)? as usize).copied(),
+            Codes::Golomb(b) => self
+                .golomb
+                .get(usize::try_from(b.checked_sub(1)?).ok()?)
+                .copied(),
             Codes::ExpGolomb(k) => self.exp_golomb.get(k).copied(),
             Codes::Rice(log2_b) => self.rice.get(log2_b).copied(),
             Codes::Pi(k) => self.pi.get(k.checked_sub(2)?).copied(),
@@ -696,6 +699,15 @@ mod serde_tests {
 #[cfg(test)]
 mod robustness_tests {
     use super::*;
+
+    #[test]
+    fn untracked_golomb_modulus_does_not_alias_a_counter() {
+        let mut stats: CodesStats = CodesStats::default();
+        stats.update(7);
+        assert_eq!(stats.bits_for(Codes::Golomb(1)), Some(8));
+        assert_eq!(stats.bits_for(Codes::Golomb((1 << 32) + 1)), None);
+        assert_eq!(stats.bits_for(Codes::Golomb(0)), None);
+    }
 
     #[test]
     fn count_max_where_representable() {

@@ -30,6 +30,9 @@
   it, including the 80-bit VByte encoding. Totals for codes that cannot
   represent the value saturate instead of panicking.
 
+- On 32-bit platforms, `CodesStats::bits_for` no longer reports the total
+  for a smaller Golomb modulus when asked about an untracked large modulus.
+
 ## [0.10.1] - 2026-07-23
 
 ### Changed
