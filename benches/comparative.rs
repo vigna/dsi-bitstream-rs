@@ -61,6 +61,17 @@ trait ReadGolombBranchless<E: Endianness>: GolombRead<E> {
 
 impl<E: Endianness, B: GolombRead<E>> ReadGolombBranchless<E> for B {}
 
+/// Golomb writes with [`GolombWrite::write_golomb_param`] writing the
+/// remainder without a branch, as a method without generic arguments, for the
+/// macro.
+trait WriteGolombBranchless<E: Endianness>: GolombWrite<E> {
+    fn write_golomb_branchless(&mut self, n: u64, b: u64) -> Result<usize, Self::Error> {
+        self.write_golomb_param::<true>(n, b)
+    }
+}
+
+impl<E: Endianness, B: GolombWrite<E>> WriteGolombBranchless<E> for B {}
+
 /// Macro to register a comparative benchmark for a code (both endiannesses,
 /// both distributions, read + write). Write methods receive `(value, args...)`
 /// and read methods receive `(args...)`, where `args` comes from the
@@ -262,13 +273,13 @@ fn bench_comparative(c: &mut Criterion) {
             |x| len_golomb(x, k as u64),
             true
         );
-        // The same codes, reading the remainder without a branch: dispatch
-        // does so for modulus 3, while powers of two keep the branch.
+        // The same codes, reading and writing the remainder without a branch:
+        // dispatch does so for modulus 3, while powers of two keep the branch.
         let b = u64::try_from(k).unwrap();
         bench_comp!(
             group,
             format!("gol_{}_branchless", k),
-            write_golomb(b),
+            write_golomb_branchless(b),
             read_golomb_branchless(b),
             |x| len_golomb(x, b),
             true

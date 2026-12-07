@@ -17,6 +17,10 @@ use mem_dbg::{MemDbg, MemSize};
 /// A wrapper around a [`BitWrite`] that keeps track of the number
 /// of bits written and optionally prints on standard error the
 /// operations performed on the stream.
+///
+/// The count is the sum of the lengths returned by successful writes: a
+/// failed write does not advance it, even if the underlying writer accepted
+/// part of that write before returning the error.
 #[derive(Debug, Clone)]
 #[cfg_attr(feature = "mem_dbg", derive(MemDbg, MemSize))]
 pub struct CountBitWriter<E: Endianness, BW: BitWrite<E>, const PRINT: bool = false> {

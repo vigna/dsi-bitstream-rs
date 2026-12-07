@@ -43,6 +43,34 @@ pub const fn len_minimal_binary(n: u64, u: u64) -> usize {
     result
 }
 
+/// Returns the minimal binary code of `n` with upper bound `u` as a clean
+/// value (no bits set beyond its length) and a length, for a single write in
+/// stream order.
+///
+/// A long codeword is `n + limit` in `l + 1` bits; computing the length from
+/// the data replaces a branch on it, which is unpredictable when codewords of
+/// both lengths are frequent.
+#[inline(always)]
+pub(crate) fn minimal_binary_word<E: Endianness>(n: u64, u: u64) -> (u64, usize) {
+    debug_assert!(n < u);
+    let l = u.ilog2();
+    debug_assert!(l < u64::BITS, "the cast below is lossless");
+    let l = l as usize;
+    let limit = ((1_u64 << l) << 1).wrapping_sub(u);
+    let long = n >= limit;
+    let len = l + usize::from(long);
+    let to_write = if long { n + limit } else { n };
+    let value = if E::IS_LITTLE {
+        // The last bit of a long code follows its first l bits, so on
+        // little-endian streams it is the highest bit of the value.
+        let s = u64::from(long);
+        (to_write >> s) | ((to_write & s) << l)
+    } else {
+        to_write
+    };
+    (value, len)
+}
+
 /// Trait for reading minimal binary codes.
 pub trait MinimalBinaryRead<E: Endianness>: BitRead<E> {
     /// Reads a minimal binary code with upper bound `u`.

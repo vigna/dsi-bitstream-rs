@@ -37,7 +37,8 @@
 //! [subtle problems with endianness]: crate::codes
 //! [Codes for the World–Wide Web]: https://doi.org/10.1080/15427951.2005.10129113
 
-use super::{MinimalBinaryWrite, len_minimal_binary, zeta_tables};
+use super::minimal_binary::minimal_binary_word;
+use super::{MinimalBinaryWrite, concat, len_minimal_binary, unary_word, zeta_tables};
 use crate::traits::*;
 
 /// Returns the length of the ζ code with parameter `k` for `n`.
@@ -233,8 +234,30 @@ impl<B: BitWrite<LE>> ZetaWriteParam<LE> for B {
     }
 }
 
+/// The first value whose ζ code with parameter `k` has at least 64 bits, for
+/// `k` in [1 . . 64).
+///
+/// The limits are computed at compile time, rather than for each write.
+const FIRST_LONG: [u64; 64] = {
+    let mut limits = [0; 64];
+    let mut k = 1;
+    while k < 64 {
+        let mut n = 0;
+        while len_zeta_param::<false>(n, k) < 64 {
+            n = (n << 1) | 1;
+        }
+        limits[k] = n;
+        k += 1;
+    }
+    limits
+};
+
 /// Default, internal non-table based implementation that works
 /// for any endianness.
+///
+/// Codes shorter than 64 bits are written with a single call to
+/// [`BitWrite::write_bits`]; longer codes with a unary code and a minimal
+/// binary code, as before.
 #[inline(always)]
 fn default_write_zeta<E: Endianness, B: BitWrite<E>>(
     backend: &mut B,
@@ -243,13 +266,41 @@ fn default_write_zeta<E: Endianness, B: BitWrite<E>>(
 ) -> Result<usize, B::Error> {
     debug_assert!(k >= 1);
     debug_assert!(n < u64::MAX);
+    let fits = n < FIRST_LONG[k];
     n += 1;
     let h = n.ilog2() as usize / k;
     let l = 1 << (h * k);
 
     debug_assert!(l <= n, "{} <= {}", l, n);
 
-    // Write the code
-    Ok(backend.write_unary(h as u64)?
-        + backend.write_minimal_binary(n - l, (l << k).wrapping_sub(l))?)
+    let bound = (l << k).wrapping_sub(l);
+    if fits {
+        let (mb, mb_len) = minimal_binary_word::<E>(n - l, bound);
+        let (u, u_len) = unary_word::<E>(h);
+        backend.write_bits(concat::<E>(u, u_len, mb, mb_len), u_len + mb_len)?;
+        return Ok(u_len + mb_len);
+    }
+
+    Ok(backend.write_unary(h as u64)? + backend.write_minimal_binary(n - l, bound)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `FIRST_LONG[k]` is the first value whose code has at least 64 bits.
+    #[test]
+    fn test_first_long() {
+        for (k, n) in FIRST_LONG.into_iter().enumerate().skip(1) {
+            assert!(len_zeta_param::<false>(n - 1, k) < 64);
+            assert!(len_zeta_param::<false>(n, k) >= 64);
+            let h = 63 / k;
+            // The final truncated group has 64-bit suffixes unless its
+            // lower bound is 2^63, in which case every suffix has 63 bits.
+            assert_eq!(
+                len_zeta_param::<false>(u64::MAX - 1, k),
+                h + 65 - usize::from(h * k == 63)
+            );
+        }
+    }
 }

@@ -43,8 +43,10 @@
 //! [Optimal source codes for geometrically distributed integer alphabets (Corresp.)]: https://doi.org/10.1109/TIT.1975.1055357
 
 use super::minimal_binary::{
-    MinimalBinaryRead, MinimalBinaryWrite, len_minimal_binary, read_minimal_binary_select,
+    MinimalBinaryRead, MinimalBinaryWrite, len_minimal_binary, minimal_binary_word,
+    read_minimal_binary_select,
 };
+use super::{concat, unary_word};
 use crate::traits::*;
 
 /// Returns the length of the Golomb code for `n` with modulus `b`.
@@ -137,11 +139,67 @@ pub trait GolombRead<E: Endianness>: BitRead<E> + MinimalBinaryRead<E> {
     }
 }
 
+/// Returns the first value whose Golomb code with modulus `b` has at least 64
+/// bits.
+#[inline(always)]
+fn first_long(b: u64) -> u64 {
+    let l = b.ilog2();
+    if l == 63 {
+        return 0;
+    }
+    // In quotient bucket 62 - l only the l-bit suffixes still fit.
+    // There are 2^(l+1) - b of them (all b for a power of two).
+    u64::from(62 - l) * b + ((2_u64 << l) - b)
+}
+
 /// Trait for writing Golomb codes.
 pub trait GolombWrite<E: Endianness>: BitWrite<E> + MinimalBinaryWrite<E> {
+    /// Writes a Golomb code with modulus `b`.
+    ///
+    /// This method is [`write_golomb_param`] with `BRANCHLESS` false.
+    ///
+    /// [`write_golomb_param`]: GolombWrite::write_golomb_param
     #[inline(always)]
     fn write_golomb(&mut self, n: u64, b: u64) -> Result<usize, Self::Error> {
-        Ok(self.write_unary(n / b)? + self.write_minimal_binary(n % b, b)?)
+        self.write_golomb_param::<false>(n, b)
+    }
+
+    /// Writes a Golomb code with modulus `b`, choosing how to write the
+    /// minimal binary codeword of the remainder.
+    ///
+    /// With `BRANCHLESS` false, the quotient is written with
+    /// [`BitWrite::write_unary`] and the remainder with
+    /// [`MinimalBinaryWrite::write_minimal_binary`], which tests the length of
+    /// its codeword with a branch.
+    ///
+    /// With `BRANCHLESS` true, the length of the codeword of the remainder is
+    /// computed without a branch, and codes shorter than 64 bits are written
+    /// with a single call to [`BitWrite::write_bits`]; longer codes are written
+    /// as with `BRANCHLESS` false. The arithmetic depends on the modulus, so
+    /// this choice pays when the modulus is a constant: on a Zen 4 core, with
+    /// a [`BufBitWriter`] and data following the implied distribution, it was
+    /// faster for the constant moduli from 2 to 31 that were measured (except
+    /// 17 on little-endian streams, 2% slower), and slower for 33 and 257; with
+    /// a modulus known only at run time, it was slower for 2 and 4. The
+    /// [dispatch] code makes this choice for all the moduli it supports.
+    ///
+    /// [`BufBitWriter`]: crate::impls::BufBitWriter
+    /// [dispatch]: crate::dispatch
+    #[inline(always)]
+    fn write_golomb_param<const BRANCHLESS: bool>(
+        &mut self,
+        n: u64,
+        b: u64,
+    ) -> Result<usize, Self::Error> {
+        let q = n / b;
+        if BRANCHLESS && n < first_long(b) {
+            debug_assert!(q < 63, "the cast below is lossless");
+            let (u, u_len) = unary_word::<E>(q as usize);
+            let (mb, mb_len) = minimal_binary_word::<E>(n % b, b);
+            self.write_bits(concat::<E>(u, u_len, mb, mb_len), u_len + mb_len)?;
+            return Ok(u_len + mb_len);
+        }
+        Ok(self.write_unary(q)? + self.write_minimal_binary(n % b, b)?)
     }
 }
 
@@ -151,7 +209,7 @@ impl<E: Endianness, B: BitWrite<E>> GolombWrite<E> for B {}
 #[cfg(test)]
 #[cfg(feature = "std")]
 mod tests {
-    use super::branchless_remainder;
+    use super::{branchless_remainder, first_long, len_golomb};
     use crate::prelude::*;
 
     /// The moduli for which the dispatch code reads the remainder without a
@@ -170,7 +228,7 @@ mod tests {
     }
 
     /// Golomb codes read back, consuming exactly the written bits, whichever
-    /// way the remainder is read.
+    /// way the remainder is read, and both writes produce the same bits.
     #[test]
     fn test_read_golomb() {
         let mut moduli: Vec<u64> = (1..=300).collect();
@@ -210,6 +268,16 @@ mod tests {
                     }
                     w.write_bits(0b101, 3).unwrap();
                     drop(w);
+                    let mut words_branchless = Vec::<$W>::new();
+                    let mut w =
+                        BufBitWriter::<$E, _>::new(MemWordWriterVec::new(&mut words_branchless));
+                    for &v in &values {
+                        w.write_bits(0b10, 2).unwrap();
+                        w.write_golomb_param::<true>(v, b).unwrap();
+                    }
+                    w.write_bits(0b101, 3).unwrap();
+                    drop(w);
+                    assert_eq!(words_branchless, words, "b = {b}");
                     let mut r1 = $reader::<$E, _>::new(MemWordReader::new_inf(&words[..]));
                     let mut r2 = $reader::<$E, _>::new(MemWordReader::new_inf(&words[..]));
                     for &v in &values {
@@ -229,5 +297,22 @@ mod tests {
         check!(LE, BufBitReader, u64);
         check!(BE, BitReader, u64);
         check!(LE, BitReader, u64);
+    }
+
+    /// `first_long(b)` is the first value whose code has at least 64 bits.
+    #[test]
+    fn test_first_long() {
+        for l in 0..64 {
+            let power = 1_u64 << l;
+            for b in [power.saturating_sub(1).max(1), power, power + 1, u64::MAX] {
+                let n = first_long(b);
+                if n > 0 {
+                    assert_eq!(len_golomb(n - 1, b), 63);
+                }
+                assert_eq!(len_golomb(n, b), 64);
+            }
+        }
+        assert_eq!(len_golomb(u64::MAX, 1 << 62), 66);
+        assert_eq!(len_golomb(u64::MAX, u64::MAX), 65);
     }
 }
