@@ -42,6 +42,9 @@
 - Comparative benchmark plots now show a code even when results are available
   for only one endianness.
 
+- The table benchmark sweeps report merged layouts only for γ and ζ₃. They
+  no longer publish duplicate δ, π₂, or ω measurements labeled as merged.
+
 ## [0.10.1] - 2026-07-23
 
 ### Changed
