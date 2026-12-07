@@ -45,6 +45,9 @@
 - The table benchmark sweeps report merged layouts only for γ and ζ₃. They
   no longer publish duplicate δ, π₂, or ω measurements labeled as merged.
 
+- The table generator rejects parameters other than 2 for π₂ and 3 for ζ₃,
+  rather than emitting incompatible tables for those fixed codes.
+
 ## [0.10.1] - 2026-07-23
 
 ### Changed
