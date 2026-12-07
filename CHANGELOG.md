@@ -36,6 +36,9 @@
 - `ConstCode` now rejects unary lengths that exceed `usize::MAX`, as the
   dynamic and function-pointer length implementations already did.
 
+- `DispatchError::UnsupportedCode` now identifies the original descriptor
+  for function-pointer dispatch as well as for code-constant conversion.
+
 ## [0.10.1] - 2026-07-23
 
 ### Changed

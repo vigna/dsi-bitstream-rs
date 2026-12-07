@@ -240,7 +240,8 @@ pub use codes::*;
 /// Error returned when a code is not supported for dispatch.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum DispatchError {
-    /// The code is not supported for dynamic dispatch.
+    /// No dispatch entry exists for the code. Contains the caller's original
+    /// descriptor, even when lookup uses a [canonical form](Codes::canonicalize).
     UnsupportedCode(Codes),
     /// The code constant is not supported.
     UnsupportedCodeConst(usize),

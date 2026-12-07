@@ -109,13 +109,12 @@ impl<E: Endianness, CR: CodesRead<E> + ?Sized> FuncCodeReader<E, CR> {
     ///
     /// # Errors
     ///
-    /// The method will return an error if there is no constant
-    /// for the given code in [`FuncCodeReader`].
+    /// Returns [`DispatchError::UnsupportedCode`] with the original code if its
+    /// canonical form has no reader entry.
     ///
     /// [canonicalized]: Codes::canonicalize
     pub const fn new(code: Codes) -> Result<Self, DispatchError> {
-        let code = code.canonicalize();
-        let read_func = match code {
+        let read_func = match code.canonicalize() {
             Codes::Unary => Self::UNARY,
             Codes::Gamma => Self::GAMMA,
             Codes::Delta => Self::DELTA,
@@ -284,13 +283,12 @@ impl<E: Endianness, CW: CodesWrite<E> + ?Sized> FuncCodeWriter<E, CW> {
     ///
     /// # Errors
     ///
-    /// The method will return an error if there is no constant
-    /// for the given code in [`FuncCodeWriter`].
+    /// Returns [`DispatchError::UnsupportedCode`] with the original code if its
+    /// canonical form has no writer entry.
     ///
     /// [canonicalized]: Codes::canonicalize
     pub const fn new(code: Codes) -> Result<Self, DispatchError> {
-        let code = code.canonicalize();
-        let write_func = match code {
+        let write_func = match code.canonicalize() {
             Codes::Unary => Self::UNARY,
             Codes::Gamma => Self::GAMMA,
             Codes::Delta => Self::DELTA,
@@ -452,13 +450,12 @@ impl FuncCodeLen {
     ///
     /// # Errors
     ///
-    /// The method will return an error if there is no constant
-    /// for the given code in [`FuncCodeLen`].
+    /// Returns [`DispatchError::UnsupportedCode`] with the original code if its
+    /// canonical form has no length entry.
     ///
     /// [canonicalized]: Codes::canonicalize
     pub const fn new(code: Codes) -> Result<Self, DispatchError> {
-        let code = code.canonicalize();
-        let len_func = match code {
+        let len_func = match code.canonicalize() {
             Codes::Unary => Self::UNARY,
             Codes::Gamma => Self::GAMMA,
             Codes::Delta => Self::DELTA,

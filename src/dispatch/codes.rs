@@ -117,8 +117,8 @@ impl Codes {
     ///
     /// # Errors
     ///
-    /// Returns [`DispatchError::UnsupportedCode`] if the (canonicalized)
-    /// code has no corresponding constant in [`code_consts`].
+    /// Returns [`DispatchError::UnsupportedCode`] with the original code if its
+    /// canonical form has no corresponding constant in [`code_consts`].
     ///
     /// [canonicalized]: Codes::canonicalize
     pub const fn to_code_const(&self) -> Result<usize, DispatchError> {
