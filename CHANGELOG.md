@@ -24,6 +24,11 @@
   out of line where it is called from many places, and then every read paid for
   a call and for moving the state of the reader through memory.
 
+- `vbyte_write_le` (and `vbyte_write` with little-endian codes) writes each code
+  with a single `write_all` call on the populated part of a stack buffer, as
+  `vbyte_write_be` already did, rather than with one call per byte. The bytes
+  written are unchanged.
+
 ### Fixed
 
 - `CodesStats` and `CodesStatsWrapper` count `u64::MAX` for codes that support
