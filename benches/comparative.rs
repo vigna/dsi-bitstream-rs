@@ -7,8 +7,8 @@
 
 //! Comparative Criterion benchmarks for dsi-bitstream codes.
 //!
-//! Compares a selection of codes side by side using both implied and universal
-//! Zipf distributions.
+//! Compares codes on their implied distributions, universal Zipf inputs, and
+//! fixed-seed inputs with binary exponents in 32..64 (`long`) or 28..36 (`near32`).
 //!
 //! Use Criterion's built-in regex filter for ad-hoc selection:
 //!
@@ -17,12 +17,15 @@
 //! cargo bench --bench comparative -- 'gamma'
 //! # Only big-endian reads
 //! cargo bench --bench comparative -- '/BE/.*read'
+//! # Only long-value writes, both stream orders
+//! cargo bench --bench comparative -- '/long/write$'
 //! ```
 
 mod common;
 
 use common::N;
 use common::data::*;
+use core::cell::LazyCell;
 use criterion::{Criterion, Throughput, criterion_group, criterion_main};
 use dsi_bitstream::prelude::*;
 use std::hint::black_box;
@@ -51,6 +54,8 @@ type WriteWord = u64;
 ))]
 type WriteWord = u32;
 
+type Sampler<'a> = (&'static str, &'a dyn Fn() -> Vec<u64>);
+
 /// Golomb reads with [`GolombRead::read_golomb_param`] reading the remainder
 /// without a branch, as a method without generic arguments, for the macro.
 trait ReadGolombBranchless<E: Endianness>: GolombRead<E> {
@@ -73,33 +78,33 @@ trait WriteGolombBranchless<E: Endianness>: GolombWrite<E> {
 impl<E: Endianness, B: GolombWrite<E>> WriteGolombBranchless<E> for B {}
 
 /// Macro to register a comparative benchmark for a code (both endiannesses,
-/// both distributions, read + write). Write methods receive `(value, args...)`
+/// read + write). Write methods receive `(value, args...)`
 /// and read methods receive `(args...)`, where `args` comes from the
 /// parenthesized list after the method name (empty for non-parametric codes).
-/// Set `implied_only` to `true` for codes whose codeword length is proportional
-/// to the value (e.g., unary), making the universal Zipf distribution
-/// impractical.
+/// Codes with length proportional to the value (e.g., unary) use only their
+/// implied distribution: Zipf and long inputs would need impractical buffers.
 macro_rules! bench_comp {
     ($group:expr, $name:expr, $write_method:ident($($wargs:expr),*), $read_method:ident($($rargs:expr),*), $len_fn:expr) => {
-        bench_comp!($group, $name, $write_method($($wargs),*), $read_method($($rargs),*), $len_fn, false)
+        bench_comp!($group, $name, $write_method($($wargs),*), $read_method($($rargs),*);
+            "implied" => || gen_data($len_fn, false), "univ" => || gen_data($len_fn, true),
+            "long" => || gen_exponent_data(32..64), "near32" => || gen_exponent_data(28..36))
     };
-    ($group:expr, $name:expr, $write_method:ident($($wargs:expr),*), $read_method:ident($($rargs:expr),*), $len_fn:expr, $implied_only:expr) => {{
+    ($group:expr, $name:expr, $write_method:ident($($wargs:expr),*), $read_method:ident($($rargs:expr),*), $len_fn:expr, true) => {
+        bench_comp!($group, $name, $write_method($($wargs),*), $read_method($($rargs),*);
+            "implied" => || gen_data($len_fn, false))
+    };
+    ($group:expr, $name:expr, $write_method:ident($($wargs:expr),*), $read_method:ident($($rargs:expr),*); $($dist:literal => $sample:expr),+) => {{
         let name_str = $name;
-
-        let dists: &[(&str, bool)] = if $implied_only {
-            &[("implied", false)]
-        } else {
-            &[("implied", false), ("univ", true)]
-        };
-
-        for &(dist_name, univ) in dists {
-            let data = gen_data($len_fn, univ);
+        let samplers: &[Sampler<'_>] = &[$(($dist, &$sample)),+];
+        for &(dist_name, sample) in samplers {
+            // A filtered-out benchmark need not generate or encode the cohort.
+            let data = LazyCell::new(sample);
 
             // Write benchmarks
             {
                 let bench_id = format!("{}/BE/{}/write", name_str, dist_name);
-                let data_ref = &data;
                 $group.bench_function(&bench_id, |b| {
+                    let data_ref = &*data;
                     let mut buffer: Box<[WriteWord]> = vec![0; 10 * N].into_boxed_slice();
                     b.iter(|| {
                         let mut w = BufBitWriter::<BE, _>::new(
@@ -117,8 +122,8 @@ macro_rules! bench_comp {
             }
             {
                 let bench_id = format!("{}/LE/{}/write", name_str, dist_name);
-                let data_ref = &data;
                 $group.bench_function(&bench_id, |b| {
+                    let data_ref = &*data;
                     let mut buffer: Box<[WriteWord]> = vec![0; 10 * N].into_boxed_slice();
                     b.iter(|| {
                         let mut w = BufBitWriter::<LE, _>::new(
@@ -136,56 +141,56 @@ macro_rules! bench_comp {
             // Read benchmarks — encode into Box<[u64]> to guarantee alignment
             // for reinterpretation as &[ReadWord] via align_to.
             {
-                let encoded = {
+                let encoded = LazyCell::new(|| {
                     let mut buffer: Box<[u64]> = vec![0u64; 10 * N].into_boxed_slice();
                     {
                         let mut w = BufBitWriter::<BE, _>::new(
                             MemWordWriterSlice::<u64, _>::new(&mut *buffer),
                         );
-                        for &value in &data {
+                        for &value in &*data {
                             w.$write_method(value, $($wargs),*).unwrap();
                         }
                     }
                     buffer
-                };
-                let n = data.len();
+                });
                 let bench_id = format!("{}/BE/{}/read", name_str, dist_name);
                 $group.bench_function(&bench_id, |b| {
+                    let encoded = &*encoded;
                     b.iter(|| {
                         // SAFETY: Box<[u64]> is aligned to 8 bytes, which
                         // satisfies alignment for ReadWord (u16/u32/u64).
                         let slice: &[ReadWord] = unsafe { encoded.align_to::<ReadWord>().1 };
                         let mut r =
                             BufBitReader::<BE, _>::new(MemWordReader::new(slice));
-                        for _ in 0..n {
+                        for _ in 0..N {
                             black_box(r.$read_method($($rargs),*).unwrap());
                         }
                     });
                 });
             }
             {
-                let encoded = {
+                let encoded = LazyCell::new(|| {
                     let mut buffer: Box<[u64]> = vec![0u64; 10 * N].into_boxed_slice();
                     {
                         let mut w = BufBitWriter::<LE, _>::new(
                             MemWordWriterSlice::<u64, _>::new(&mut *buffer),
                         );
-                        for &value in &data {
+                        for &value in &*data {
                             w.$write_method(value, $($wargs),*).unwrap();
                         }
                     }
                     buffer
-                };
-                let n = data.len();
+                });
                 let bench_id = format!("{}/LE/{}/read", name_str, dist_name);
                 $group.bench_function(&bench_id, |b| {
+                    let encoded = &*encoded;
                     b.iter(|| {
                         // SAFETY: Box<[u64]> is aligned to 8 bytes, which
                         // satisfies alignment for ReadWord (u16/u32/u64).
                         let slice: &[ReadWord] = unsafe { encoded.align_to::<ReadWord>().1 };
                         let mut r =
                             BufBitReader::<LE, _>::new(MemWordReader::new(slice));
-                        for _ in 0..n {
+                        for _ in 0..N {
                             black_box(r.$read_method($($rargs),*).unwrap());
                         }
                     });
@@ -204,6 +209,9 @@ fn bench_comparative(c: &mut Criterion) {
     group.throughput(Throughput::Elements(N as u64));
 
     // Fixed-parameter codes
+    bench_comp!(group, "minimal_binary", write_minimal_binary(u64::MAX),
+        read_minimal_binary(u64::MAX); "long" => || gen_exponent_data(32..64),
+        "near32" => || gen_exponent_data(28..36));
     bench_comp!(
         group,
         "unary",

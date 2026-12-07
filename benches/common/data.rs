@@ -10,10 +10,9 @@
 
 //! Generation functions for data used in benchmarks.
 //!
-//! For each code, we generate samples either using its implied distribution
-//! p(w) = 2<sup>-|w|</sup> or a universal Zipf distribution ≈1/_x_
-//! Moreover, the functions return the hit ratio, that is, the ratio of values
-//! that are decodable using tables.
+//! Samples come from a code's implied distribution p(w) = 2<sup>-|w|</sup>,
+//! a universal Zipf distribution ≈1/_x_, or a uniform range of exponents.
+//! The table benchmarks also report the fraction of samples that hit a table.
 
 use super::N;
 use dsi_bitstream::prelude::*;
@@ -38,6 +37,24 @@ pub fn gen_data(len: impl Fn(u64) -> usize, univ: bool) -> Vec<u64> {
             .take(N)
             .collect()
     }
+}
+
+/// Generates N values with seed 42. The binary exponent is uniform in
+/// `exponents` (a subrange of `1..64`); the remaining bits are uniform,
+/// excluding `u64::MAX`, which codes that encode `n + 1` do not support.
+pub fn gen_exponent_data(exponents: core::ops::Range<u32>) -> Vec<u64> {
+    let mut rng = SmallRng::seed_from_u64(42);
+    (0..N)
+        .map(|_| {
+            let exponent = rng.random_range(exponents.clone());
+            loop {
+                let n = (1_u64 << exponent) | (rng.random::<u64>() >> (64 - exponent));
+                if n != u64::MAX {
+                    break n;
+                }
+            }
+        })
+        .collect()
 }
 
 /// Computes the read hit ratio: fraction of values decodable via read tables.
