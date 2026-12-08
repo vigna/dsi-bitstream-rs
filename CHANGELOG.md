@@ -2,6 +2,22 @@
 
 ## [0.10.2] - 2026-12-05
 
+### New
+
+- `BitRead` has a new method with a default implementation, `read_bit_if`,
+  reading one bit if a condition holds and nothing otherwise. The default
+  implementation branches on the condition; `BufBitReader` reads zero or one
+  bits instead, without a branch, as reading zero bits from its bit buffer never
+  accesses the backend. `CountBitReader` forwards it.
+
+- `GolombRead` has a new method with a default implementation,
+  `read_golomb_param::<BRANCHLESS>`. With `BRANCHLESS` true, the optional last
+  bit of the minimal binary codeword of the remainder is read with
+  `read_bit_if`, rather than with a test on the data; this is faster when the
+  test is unpredictable, as with geometric data and most moduli that are not
+  close to a power of two. `read_golomb` is `read_golomb_param::<false>`, and it
+  is unchanged.
+
 ### Improved
 
 - `BufBitReader::read_unary` is faster with read words of at most 32 bits: it
@@ -23,6 +39,12 @@
 - `BufBitReader::read_bits` is now always inlined: the compiler could leave it
   out of line where it is called from many places, and then every read paid for
   a call and for moving the state of the reader through memory.
+
+- Golomb codes with modulus 3, 5, 6, 7, or 10 are read faster through the
+  dispatch code (`ConstCode`, `FuncCodeReader`, and `FactoryFuncCodeReader`)
+  from a `BufBitReader`: they use `read_golomb_param::<true>`. The choice is
+  made at compile time for each modulus; modulus 9 keeps the test on the data,
+  which is faster for it.
 
 ## [0.10.1] - 2026-07-23
 

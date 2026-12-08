@@ -696,12 +696,23 @@ pub fn harness(data: FuzzCase) {
                     }
                 }
                 RandomCommand::Golomb(value, b_par) => {
-                    let (b, l, bb, lb) = (
-                        big.read_golomb(b_par),
-                        little.read_golomb(b_par),
-                        big_buff.read_golomb(b_par),
-                        little_buff.read_golomb(b_par),
-                    );
+                    // Both reads decode the same codes; the parity of the
+                    // value selects one, so the saved corpus keeps its meaning.
+                    let (b, l, bb, lb) = if value & 1 == 0 {
+                        (
+                            big.read_golomb(b_par),
+                            little.read_golomb(b_par),
+                            big_buff.read_golomb(b_par),
+                            little_buff.read_golomb(b_par),
+                        )
+                    } else {
+                        (
+                            big.read_golomb_param::<true>(b_par),
+                            little.read_golomb_param::<true>(b_par),
+                            big_buff.read_golomb_param::<true>(b_par),
+                            little_buff.read_golomb_param::<true>(b_par),
+                        )
+                    };
                     if succ {
                         assert_eq!(b.unwrap(), value);
                         assert_eq!(l.unwrap(), value);

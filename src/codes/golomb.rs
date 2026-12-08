@@ -42,7 +42,9 @@
 //! [Run-length encodings (Corresp.)]: https://doi.org/10.1109/TIT.1966.1053907
 //! [Optimal source codes for geometrically distributed integer alphabets (Corresp.)]: https://doi.org/10.1109/TIT.1975.1055357
 
-use super::minimal_binary::{MinimalBinaryRead, MinimalBinaryWrite, len_minimal_binary};
+use super::minimal_binary::{
+    MinimalBinaryRead, MinimalBinaryWrite, len_minimal_binary, read_minimal_binary_select,
+};
 use crate::traits::*;
 
 /// Returns the length of the Golomb code for `n` with modulus `b`.
@@ -60,11 +62,78 @@ pub fn b(p: f64) -> u64 {
     (-(2.0 - p).ln() / (1.0 - p).ln()).ceil() as u64
 }
 
+/// Returns whether, on the implied distribution of the Golomb code with
+/// modulus `b`, [`GolombRead::read_golomb_param`] is faster with
+/// `BRANCHLESS` true: the minimal binary codewords of the remainders have both
+/// lengths often enough that a test on the length mispredicts often.
+///
+/// Let *b* = 2*ˡ*(1 + *t*), with *t* in [0 . . 1). The minimal binary code of
+/// the remainders has 2*ˡ*⁺¹ − *b* short codewords, of *l* bits, and
+/// 2(*b* − 2*ˡ*) long ones, of *l* + 1 bits; on the implied distribution, in
+/// which a codeword of length *n* has probability proportional to 2⁻*ⁿ*, the
+/// codeword of a remainder is thus long with probability *t*. A test on the
+/// length mispredicts more often as *t* moves away from 0 and 1, whereas
+/// reading the bit without a branch makes every code a few cycles slower. On
+/// a Zen 4 core with a [`BufBitReader`], the second choice was faster for *t*
+/// from 3/16 to 7/8 and slower for *t* ≤ 1/8 and *t* ≥ 15/16, so the
+/// thresholds are 3/16 and 29/32: powers of two, which have no long
+/// codewords, and moduli just above or below them, whose codewords are almost
+/// all short or almost all long, keep the test.
+///
+/// The dispatch code uses this function in const contexts, to choose how to
+/// read each modulus it supports at compile time.
+///
+/// [`BufBitReader`]: crate::impls::BufBitReader
+#[must_use]
+pub(crate) const fn branchless_remainder(b: u64) -> bool {
+    // The six bits of b starting from its leading one, that is, 32 + ⌊32t⌋.
+    // A wrapping shift, as there are 64 leading zeros when b = 0.
+    let top = b.wrapping_shl(b.leading_zeros()) >> 58;
+    // t in [3/16 . . 29/32), that is, ⌊32t⌋ in [6 . . 29).
+    top.wrapping_sub(32 + 6) < 29 - 6
+}
+
 /// Trait for reading Golomb codes.
 pub trait GolombRead<E: Endianness>: BitRead<E> + MinimalBinaryRead<E> {
+    /// Reads a Golomb code with modulus `b`.
+    ///
+    /// This method is [`read_golomb_param`] with `BRANCHLESS` false.
+    ///
+    /// [`read_golomb_param`]: GolombRead::read_golomb_param
     #[inline(always)]
     fn read_golomb(&mut self, b: u64) -> Result<u64, Self::Error> {
-        Ok(self.read_unary()? * b + self.read_minimal_binary(b)?)
+        self.read_golomb_param::<false>(b)
+    }
+
+    /// Reads a Golomb code with modulus `b`, choosing how to read the
+    /// optional last bit of the minimal binary codeword of the remainder.
+    ///
+    /// With `BRANCHLESS` false, the remainder is read with
+    /// [`MinimalBinaryRead::read_minimal_binary`], which tests the length of
+    /// its codeword with a branch: this is the faster choice when the length
+    /// is predictable, for example when the modulus is a power of two, or just
+    /// above or below one.
+    ///
+    /// With `BRANCHLESS` true, the last bit is read with
+    /// [`BitRead::read_bit_if`], which readers such as [`BufBitReader`]
+    /// implement without a branch on the data: this is the faster choice when
+    /// codewords of both lengths are frequent in no predictable order, as on
+    /// geometric data with most moduli. On a Zen 4 core, with data following
+    /// the implied distribution, it was faster for *b* = 2*ˡ*(1 + *t*) with *t*
+    /// in [3/16 . . 29/32), such as 3, 5–7, 10–15, and 19–30, and slower for
+    /// the other moduli. The [dispatch] code makes this choice at compile time
+    /// for the moduli it supports.
+    ///
+    /// [`BufBitReader`]: crate::impls::BufBitReader
+    /// [dispatch]: crate::dispatch
+    #[inline(always)]
+    fn read_golomb_param<const BRANCHLESS: bool>(&mut self, b: u64) -> Result<u64, Self::Error> {
+        Ok(self.read_unary()? * b
+            + if BRANCHLESS {
+                read_minimal_binary_select(self, b)?
+            } else {
+                self.read_minimal_binary(b)?
+            })
     }
 }
 
@@ -78,3 +147,87 @@ pub trait GolombWrite<E: Endianness>: BitWrite<E> + MinimalBinaryWrite<E> {
 
 impl<E: Endianness, B: BitRead<E>> GolombRead<E> for B {}
 impl<E: Endianness, B: BitWrite<E>> GolombWrite<E> for B {}
+
+#[cfg(test)]
+#[cfg(feature = "std")]
+mod tests {
+    use super::branchless_remainder;
+    use crate::prelude::*;
+
+    /// The moduli for which the dispatch code reads the remainder without a
+    /// branch: never powers of two, which have no long codewords.
+    #[test]
+    fn test_branchless_remainder() {
+        for k in 0..64 {
+            assert!(!branchless_remainder(1 << k), "b = 2^{k}");
+        }
+        assert!(!branchless_remainder(u64::MAX));
+        let dispatched: Vec<u64> = [3, 5, 6, 7, 9, 10]
+            .into_iter()
+            .filter(|&b| branchless_remainder(b))
+            .collect();
+        assert_eq!(dispatched, [3, 5, 6, 7, 10]);
+    }
+
+    /// Golomb codes read back, consuming exactly the written bits, whichever
+    /// way the remainder is read.
+    #[test]
+    fn test_read_golomb() {
+        let mut moduli: Vec<u64> = (1..=300).collect();
+        for k in 9..64 {
+            let p = 1_u64 << k;
+            moduli.extend([
+                p - 1,
+                p + 1,
+                p | (p >> 1),
+                p | (p >> 3),
+                p | (p >> 1) | (p >> 2),
+            ]);
+        }
+        moduli.push(u64::MAX);
+        macro_rules! check {
+            ($E:ty, $reader:ident, $W:ty) => {
+                for &b in &moduli {
+                    // Every remainder for small moduli; otherwise both
+                    // lengths and their boundary, with a nonzero quotient.
+                    let values: Vec<u64> = if b <= 300 {
+                        (0..3 * b).collect()
+                    } else {
+                        let l = b.ilog2();
+                        let limit = ((1_u64 << l) << 1).wrapping_sub(b);
+                        let mut values = vec![0, b - 1, limit.saturating_sub(1), limit];
+                        if let Some(v) = b.checked_add(limit) {
+                            values.push(v);
+                        }
+                        values.retain(|&v| v / b < 64);
+                        values
+                    };
+                    let mut words = Vec::<$W>::new();
+                    let mut w = BufBitWriter::<$E, _>::new(MemWordWriterVec::new(&mut words));
+                    for &v in &values {
+                        w.write_bits(0b10, 2).unwrap();
+                        w.write_golomb(v, b).unwrap();
+                    }
+                    w.write_bits(0b101, 3).unwrap();
+                    drop(w);
+                    let mut r1 = $reader::<$E, _>::new(MemWordReader::new_inf(&words[..]));
+                    let mut r2 = $reader::<$E, _>::new(MemWordReader::new_inf(&words[..]));
+                    for &v in &values {
+                        assert_eq!(r1.read_bits(2).unwrap(), 0b10);
+                        assert_eq!(r2.read_bits(2).unwrap(), 0b10);
+                        assert_eq!(r1.read_golomb(b).unwrap(), v, "b = {b}");
+                        assert_eq!(r2.read_golomb_param::<true>(b).unwrap(), v, "b = {b}");
+                    }
+                    assert_eq!(r1.read_bits(3).unwrap(), 0b101);
+                    assert_eq!(r2.read_bits(3).unwrap(), 0b101);
+                }
+            };
+        }
+        check!(BE, BufBitReader, u32);
+        check!(LE, BufBitReader, u32);
+        check!(BE, BufBitReader, u64);
+        check!(LE, BufBitReader, u64);
+        check!(BE, BitReader, u64);
+        check!(LE, BitReader, u64);
+    }
+}
