@@ -113,7 +113,33 @@
 //! [ω code]: omega
 //! [`dispatch`]: crate::dispatch
 
+use crate::traits::Endianness;
 use num_primitive::{PrimitiveNumberAs, PrimitiveSigned, PrimitiveUnsigned};
+
+/// Concatenates two codewords in stream order, `first` before `second`, each
+/// given as a clean value (no bits set beyond its length) and a length, into
+/// the value of a single write of `first_len + second_len < 64` bits.
+#[inline(always)]
+pub(crate) fn concat<E: Endianness>(
+    first: u64,
+    first_len: usize,
+    second: u64,
+    second_len: usize,
+) -> u64 {
+    debug_assert!(first_len + second_len < 64);
+    if E::IS_LITTLE {
+        first | (second << first_len)
+    } else {
+        (first << second_len) | second
+    }
+}
+
+/// Returns the unary code of `n < 63` as a clean value and a length.
+#[inline(always)]
+pub(crate) fn unary_word<E: Endianness>(n: usize) -> (u64, usize) {
+    debug_assert!(n < 63);
+    (if E::IS_LITTLE { 1 << n } else { 1 }, n + 1)
+}
 
 pub mod params;
 

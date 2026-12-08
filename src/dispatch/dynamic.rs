@@ -267,12 +267,18 @@ impl<E: Endianness, CW: CodesWrite<E> + ?Sized> FuncCodeWriter<E, CW> {
     const PI8: WriteFn<E, CW> = |writer: &mut CW, n: u64| writer.write_pi(n, 8);
     const PI9: WriteFn<E, CW> = |writer: &mut CW, n: u64| writer.write_pi(n, 9);
     const PI10: WriteFn<E, CW> = |writer: &mut CW, n: u64| writer.write_pi(n, 10);
-    const GOLOMB3: WriteFn<E, CW> = |writer: &mut CW, n: u64| writer.write_golomb(n, 3);
-    const GOLOMB5: WriteFn<E, CW> = |writer: &mut CW, n: u64| writer.write_golomb(n, 5);
-    const GOLOMB6: WriteFn<E, CW> = |writer: &mut CW, n: u64| writer.write_golomb(n, 6);
-    const GOLOMB7: WriteFn<E, CW> = |writer: &mut CW, n: u64| writer.write_golomb(n, 7);
-    const GOLOMB9: WriteFn<E, CW> = |writer: &mut CW, n: u64| writer.write_golomb(n, 9);
-    const GOLOMB10: WriteFn<E, CW> = |writer: &mut CW, n: u64| writer.write_golomb(n, 10);
+    const GOLOMB3: WriteFn<E, CW> =
+        |writer: &mut CW, n: u64| writer.write_golomb_param::<true>(n, 3);
+    const GOLOMB5: WriteFn<E, CW> =
+        |writer: &mut CW, n: u64| writer.write_golomb_param::<true>(n, 5);
+    const GOLOMB6: WriteFn<E, CW> =
+        |writer: &mut CW, n: u64| writer.write_golomb_param::<true>(n, 6);
+    const GOLOMB7: WriteFn<E, CW> =
+        |writer: &mut CW, n: u64| writer.write_golomb_param::<true>(n, 7);
+    const GOLOMB9: WriteFn<E, CW> =
+        |writer: &mut CW, n: u64| writer.write_golomb_param::<true>(n, 9);
+    const GOLOMB10: WriteFn<E, CW> =
+        |writer: &mut CW, n: u64| writer.write_golomb_param::<true>(n, 10);
     const EXP_GOLOMB1: WriteFn<E, CW> = |writer: &mut CW, n: u64| writer.write_exp_golomb(n, 1);
     const EXP_GOLOMB2: WriteFn<E, CW> = |writer: &mut CW, n: u64| writer.write_exp_golomb(n, 2);
     const EXP_GOLOMB3: WriteFn<E, CW> = |writer: &mut CW, n: u64| writer.write_exp_golomb(n, 3);

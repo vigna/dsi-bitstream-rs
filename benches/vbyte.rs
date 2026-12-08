@@ -193,6 +193,8 @@ where
             for &v in &s {
                 black_box(C::write(v, &mut w).unwrap());
             }
+            drop(w);
+            black_box(&v);
         })
     });
 

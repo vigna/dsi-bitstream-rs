@@ -18,6 +18,12 @@
   close to a power of two. `read_golomb` is `read_golomb_param::<false>`, and it
   is unchanged.
 
+- `GolombWrite` has a new method with a default implementation,
+  `write_golomb_param::<BRANCHLESS>`. With `BRANCHLESS` true, the length of the
+  minimal binary codeword of the remainder is computed rather than tested, and
+  codes shorter than 64 bits are written with a single `write_bits` call.
+  `write_golomb` is `write_golomb_param::<false>`, and it is unchanged.
+
 ### Improved
 
 - `BufBitReader::read_unary` is faster with read words of at most 32 bits: it
@@ -45,6 +51,26 @@
   from a `BufBitReader`: they use `read_golomb_param::<true>`. The choice is
   made at compile time for each modulus; modulus 9 keeps the test on the data,
   which is faster for it.
+
+- Golomb codes are written faster through the dispatch code (`ConstCode` and
+  `FuncCodeWriter`): all the moduli it supports (3, 5, 6, 7, 9, and 10) use
+  `write_golomb_param::<true>`.
+
+- ζ codes shorter than 64 bits that are not written with a table are written
+  with a single `write_bits` call, rather than with a unary code followed by a
+  minimal binary code, and the length of the minimal binary codeword is
+  computed rather than tested. Longer codes are written as before.
+
+- Vbyte codes of at most eight bytes are written with a single `write_bits`
+  call, rather than one byte at a time: big-endian codes on all streams, and
+  little-endian codes on little-endian streams. If the backend accepts part of
+  such a write before returning an error, `CountBitWriter` does not count that
+  part, as with any other failed write.
+
+### Fixed
+
+- After a multiword `BufBitWriter::write_bits` fails, flushing no longer
+  retries bits that the backend already accepted.
 
 ## [0.10.1] - 2026-07-23
 

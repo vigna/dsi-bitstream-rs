@@ -60,8 +60,11 @@ where
     for i in 1..10_usize {
         codes.push(Codes::Zeta(i));
     }
+    // Values below powers of two too: the length of codes such as ζ changes
+    // there, and so do the limits of single-write codes.
     let vals = (0..64)
         .map(|i| 1 << i)
+        .chain((2..64).flat_map(|i| [(1 << i) - 1, (1 << i) - 2]))
         .chain(0..1024)
         .chain([u64::MAX - 1])
         .collect::<Vec<_>>();

@@ -187,10 +187,19 @@ pub fn harness(data: FuzzCase) {
                     writes.push(big_success);
                 }
                 RandomCommand::Golomb(value, b) => {
-                    let (big_success, little_success) = (
-                        big.write_golomb(*value, *b).is_ok(),
-                        little.write_golomb(*value, *b).is_ok(),
-                    );
+                    // Both writes emit the same bits; the parity of the value
+                    // selects one, so the saved corpus keeps its meaning.
+                    let (big_success, little_success) = if *value & 1 == 0 {
+                        (
+                            big.write_golomb(*value, *b).is_ok(),
+                            little.write_golomb(*value, *b).is_ok(),
+                        )
+                    } else {
+                        (
+                            big.write_golomb_param::<true>(*value, *b).is_ok(),
+                            little.write_golomb_param::<true>(*value, *b).is_ok(),
+                        )
+                    };
                     assert_eq!(big_success, little_success);
                     writes.push(big_success);
                 }
