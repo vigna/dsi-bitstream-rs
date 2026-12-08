@@ -52,6 +52,7 @@ where
         Codes::Omega,
         Codes::VByteBe,
         Codes::VByteLe,
+        Codes::VByteGrouped,
     ];
     for i in 0..10_usize {
         codes.push(Codes::Pi(i));
@@ -75,6 +76,7 @@ where
 
     test_code_with_vals(Codes::VByteBe, &[u64::MAX])?;
     test_code_with_vals(Codes::VByteLe, &[u64::MAX])?;
+    test_code_with_vals(Codes::VByteGrouped, &[u64::MAX])?;
 
     // codes that would generate code words too big to be handled for
     // u64::MAX - 1

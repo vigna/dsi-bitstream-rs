@@ -10,3 +10,4 @@ pub mod mem_word_reader;
 pub mod mem_word_reader_strict;
 pub mod mem_word_writer;
 pub mod mem_word_writer_vec;
+pub mod vbyte_grouped;

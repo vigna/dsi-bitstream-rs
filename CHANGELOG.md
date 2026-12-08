@@ -2,6 +2,16 @@
 
 ## [0.10.2] - 2026-12-05
 
+### New
+
+- Grouped vbyte codes (`VByteGroupedRead`, `VByteGroupedWrite`, and
+  `Codes::VByteGrouped`) use the same number of bits as the ungrouped vbyte
+  codes but a different wire format. Their unary length prefix starts at
+  the MSB end of the first code byte on BE streams and the LSB end on LE
+  streams. It can span bytes; a ten-byte code has six padding bits before the
+  payload. The decoder consumes exactly the code without testing a continuation
+  flag per byte. Buffered readers may still refill and read ahead by words.
+
 ### Improved
 
 - `BufBitReader::read_unary` is faster with read words of at most 32 bits: it
