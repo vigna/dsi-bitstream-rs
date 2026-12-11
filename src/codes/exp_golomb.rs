@@ -45,7 +45,12 @@ pub trait ExpGolombRead<E: Endianness>: GammaRead<E> {
     #[inline(always)]
     fn read_exp_golomb(&mut self, k: usize) -> Result<u64, Self::Error> {
         debug_assert!(k < 64);
-        Ok((self.read_gamma()? << k) + self.read_bits(k)?)
+        let quotient = self.read_gamma()?;
+        debug_assert!(
+            quotient <= u64::MAX >> k,
+            "malformed exponential Golomb code: value exceeds u64::MAX"
+        );
+        Ok((quotient << k) + self.read_bits(k)?)
     }
 }
 
@@ -71,3 +76,17 @@ pub trait ExpGolombWrite<E: Endianness>: GammaWrite<E> {
 
 impl<E: Endianness, B: GammaRead<E>> ExpGolombRead<E> for B {}
 impl<E: Endianness, B: GammaWrite<E>> ExpGolombWrite<E> for B {}
+
+#[cfg(all(test, debug_assertions))]
+mod tests {
+    use crate::prelude::*;
+
+    #[test]
+    #[should_panic(expected = "malformed exponential Golomb code: value exceeds u64::MAX")]
+    fn test_exp_golomb_oversized_quotient() {
+        // Gamma 2 (011), followed by a 63-bit zero remainder.
+        let data = [(3_u64 << 61).to_be(), 0];
+        let mut reader = <BufBitReader<BE, _>>::new(MemWordReader::new(&data));
+        let _ = reader.read_exp_golomb(63);
+    }
+}

@@ -63,7 +63,12 @@ pub trait RiceRead<E: Endianness>: BitRead<E> {
     #[inline(always)]
     fn read_rice(&mut self, log2_b: usize) -> Result<u64, Self::Error> {
         debug_assert!(log2_b < 64);
-        Ok((self.read_unary()? << log2_b) + self.read_bits(log2_b)?)
+        let quotient = self.read_unary()?;
+        debug_assert!(
+            quotient <= u64::MAX >> log2_b,
+            "malformed Rice code: value exceeds u64::MAX"
+        );
+        Ok((quotient << log2_b) + self.read_bits(log2_b)?)
     }
 }
 
@@ -95,6 +100,18 @@ impl<E: Endianness, B: BitWrite<E>> RiceWrite<E> for B {}
 #[cfg(feature = "std")]
 mod tests {
     use super::*;
+
+    #[test]
+    #[cfg(debug_assertions)]
+    #[should_panic(expected = "malformed Rice code: value exceeds u64::MAX")]
+    fn test_rice_oversized_quotient() {
+        use crate::prelude::{BufBitReader, MemWordReader};
+
+        // Unary 2 (001), followed by a 63-bit zero remainder.
+        let data = [(1_u64 << 61).to_be(), 0];
+        let mut reader = <BufBitReader<BE, _>>::new(MemWordReader::new(&data));
+        let _ = reader.read_rice(63);
+    }
 
     #[test]
     fn test_log2_b() {

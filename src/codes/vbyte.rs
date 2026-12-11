@@ -139,7 +139,7 @@ pub const fn bit_len_vbyte(n: u64) -> usize {
 /// The number of bytes of the longest vbyte code for a `u64`; no
 /// well-formed code is longer, and no well-formed code of this length
 /// decodes to a value above [`u64::MAX`]. Used by the debug-only
-/// malformed-input guards in the decoders.
+/// malformed-input guards in the decoders and by the byte-stream writers.
 const MAX_VBYTE_LEN: usize = byte_len_vbyte(u64::MAX);
 
 /// Trait for reading big-endian variable-length byte codes.
@@ -310,7 +310,7 @@ pub fn vbyte_write<E: Endianness, W: std::io::Write>(
 #[inline(always)]
 #[cfg(feature = "std")]
 pub fn vbyte_write_be(mut n: u64, w: &mut impl std::io::Write) -> std::io::Result<usize> {
-    let mut buf = [0u8; 10];
+    let mut buf = [0u8; MAX_VBYTE_LEN];
     let mut pos = buf.len() - 1;
     buf[pos] = (n & 0x7F) as u8;
     n >>= 7;
@@ -330,19 +330,16 @@ pub fn vbyte_write_be(mut n: u64, w: &mut impl std::io::Write) -> std::io::Resul
 #[inline(always)]
 #[cfg(feature = "std")]
 pub fn vbyte_write_le(mut n: u64, writer: &mut impl std::io::Write) -> std::io::Result<usize> {
-    let mut len = 1;
-    loop {
-        let byte = (n & 0x7F) as u8;
-        n >>= 7;
-        if n != 0 {
-            writer.write_all(&[byte | 0x80])?;
-        } else {
-            writer.write_all(&[byte])?;
-            break;
-        }
-        n -= 1;
+    let mut buf = [0u8; MAX_VBYTE_LEN];
+    let mut len = 0;
+    while n >= 128 {
+        buf[len] = n.to_le_bytes()[0] | 0x80;
         len += 1;
+        n = (n >> 7) - 1;
     }
+    buf[len] = n.to_le_bytes()[0];
+    len += 1;
+    writer.write_all(&buf[..len])?;
     Ok(len)
 }
 
@@ -504,6 +501,63 @@ mod tests {
         test_high_payload_io_le,
         HIGH_PAYLOAD
     );
+
+    #[test]
+    fn test_byte_writers_submit_complete_codes() -> std::io::Result<()> {
+        struct CheckWrite<'a> {
+            expected: &'a [u8],
+            calls: usize,
+        }
+
+        impl std::io::Write for CheckWrite<'_> {
+            fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+                self.calls += 1;
+                assert_eq!(buf, self.expected);
+                Ok(buf.len())
+            }
+
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+
+        fn check<E: Endianness>(value: u64, expected: &[u8]) -> std::io::Result<()> {
+            let mut writer = CheckWrite { expected, calls: 0 };
+            assert_eq!(vbyte_write::<E, _>(value, &mut writer)?, expected.len());
+            assert_eq!(writer.calls, 1);
+            Ok(())
+        }
+
+        check::<LE>(0, &[0])?;
+        check::<BE>(0, &[0])?;
+        let mut first = 0;
+        for width in 1..10 {
+            first += 1_u64 << (7 * width);
+            // The last offset in this class is all ones; the next is all zeros.
+            let mut last = [0xff; 10];
+            last[width - 1] = 0x7f;
+            let mut next = [0x80; 10];
+            next[width] = 0x00;
+            check::<LE>(first - 1, &last[..width])?;
+            check::<BE>(first - 1, &last[..width])?;
+            check::<LE>(first, &next[..=width])?;
+            check::<BE>(first, &next[..=width])?;
+            // Offset one distinguishes the two byte orders at every boundary.
+            next[0] = 0x81;
+            check::<LE>(first + 1, &next[..=width])?;
+            next[0] = 0x80;
+            next[width] = 0x01;
+            check::<BE>(first + 1, &next[..=width])?;
+        }
+        let mut le_max = [0xfe; 10];
+        le_max[0] = 0xff;
+        le_max[9] = 0x00;
+        check::<LE>(u64::MAX, &le_max)?;
+        let mut be_max = [0xfe; 10];
+        be_max[0] = 0x80;
+        be_max[9] = 0x7f;
+        check::<BE>(u64::MAX, &be_max)
+    }
 
     const UPPER_BOUND_1: u64 = 128;
     const UPPER_BOUND_2: u64 = 128_u64.pow(2) + UPPER_BOUND_1;

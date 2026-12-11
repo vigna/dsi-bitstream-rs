@@ -24,6 +24,41 @@
   out of line where it is called from many places, and then every read paid for
   a call and for moving the state of the reader through memory.
 
+- `vbyte_write_le` (and `vbyte_write` with little-endian codes) writes each code
+  with a single `write_all` call on the populated part of a stack buffer, as
+  `vbyte_write_be` already did, rather than with one call per byte. The bytes
+  written are unchanged.
+
+### Fixed
+
+- `CodesStats` and `CodesStatsWrapper` count `u64::MAX` for codes that support
+  it, including the 80-bit VByte encoding. Totals for codes that cannot
+  represent the value saturate instead of panicking.
+
+- On 32-bit platforms, `CodesStats::bits_for` no longer reports the total
+  for a smaller Golomb modulus when asked about an untracked large modulus.
+
+- `ConstCode` now rejects unary lengths that exceed `usize::MAX`, as the
+  dynamic and function-pointer length implementations already did.
+
+- `DispatchError::UnsupportedCode` now identifies the original descriptor
+  for function-pointer dispatch as well as for code-constant conversion.
+
+- Comparative benchmark plots now show a code even when results are available
+  for only one endianness.
+
+- The table benchmark sweeps report merged layouts only for γ and ζ₃. They
+  no longer publish duplicate δ, π₂, or ω measurements labeled as merged.
+
+- The table generator rejects parameters other than 2 for π₂ and 3 for ζ₃,
+  rather than emitting incompatible tables for those fixed codes.
+
+- In debug builds, the decoders of ω, ζ, exponential Golomb, and Rice codes
+  panic on malformed codewords whose block length, unary part, or quotient
+  cannot be represented, rather than returning a wrong value; ω and ζ now check
+  the decoded length before narrowing it to `usize`, which on 32-bit targets
+  could hide it. Release builds are unchanged.
+
 ## [0.10.1] - 2026-07-23
 
 ### Changed

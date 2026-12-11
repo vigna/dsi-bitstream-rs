@@ -15,7 +15,8 @@ Each table size triggers a recompilation and a Criterion benchmark run.
 Results are extracted from Criterion's JSON output.
 
 No-table baselines are run once at the start, then table-only benchmarks
-are run for each table size (1–16 bits) and table type (merged, sep).
+are run for each table size (1–16 bits). Only gamma and zeta3 support
+both layouts; delta_g uses separate delta and gamma tables.
 
 Criterion output goes to stdout (visible); compiler output goes to stderr.
 TSV is written to the output file (3rd argument, or stdout if omitted).
@@ -187,14 +188,16 @@ for bits in range(1, min(16, max_table_bits) + 1):
         % (read_word, bits),
         file=sys.stderr,
     )
-    for tables_num, type_name in [(1, "merged"), (2, "sep")]:
-        merged_table = tables_num == 1
+    gen_delta(read_bits=bits, write_max_val=255)
+    gen_pi(read_bits=bits, write_max_val=255, k=2)
+    if bits > 1:  # Omega requires at least two lookup bits.
+        gen_omega(read_bits=bits, write_max_val=255)
+    for type_name, bench_filter in [
+        ("merged", "^table/(gamma|zeta3)::"),
+        ("sep", "^table/"),
+    ]:
+        merged_table = type_name == "merged"
         gen_gamma(
-            read_bits=bits,
-            write_max_val=255,  # unused
-            merged_table=merged_table,
-        )
-        gen_delta(
             read_bits=bits,
             write_max_val=255,  # unused
             merged_table=merged_table,
@@ -205,20 +208,6 @@ for bits in range(1, min(16, max_table_bits) + 1):
             k=3,
             merged_table=merged_table,
         )
-        gen_pi(
-            read_bits=bits,
-            write_max_val=255,  # unused
-            k=2,
-            merged_table=merged_table,
-        )
-        # Kludge: this will leave the original tables intact,
-        # but avoids failing the static assert for READ_LEN >= 2
-        if bits > 1:
-            gen_omega(
-                read_bits=bits,
-                write_max_val=255,  # unused
-                merged_table=merged_table,
-            )
 
         # Remove stale Criterion results to avoid picking up old entries
         table_dir = os.path.join(criterion_base, "table")
@@ -230,8 +219,8 @@ for bits in range(1, min(16, max_table_bits) + 1):
             features += ",bench-univ"
 
         ratio_text = run_cargo_bench(
-            "cargo bench --bench tables --features %s -- %s '^table/'"
-            % (features, criterion_opts_str)
+            "cargo bench --bench tables --features %s -- %s '%s'"
+            % (features, criterion_opts_str, bench_filter)
         )
 
         # Parse hit ratios
@@ -261,15 +250,13 @@ for bits in range(1, min(16, max_table_bits) + 1):
                 file=out,
             )
 
-        # The delta-gamma variant uses 9-bit gamma tables, which a reader can
-        # peek only if its read word is at least 9 bits wide (PEEK_BITS >= 9).
-        if max_table_bits < 9:
+        # Sweep the split delta table with a fixed, split 9-bit gamma table.
+        if merged_table or max_table_bits < 9:
             continue
         # Now run delta_g variant (delta with gamma tables)
         gen_gamma(
             read_bits=9,
             write_max_val=63,  # unused
-            merged_table=merged_table,
         )
         # Remove stale Criterion results before delta_g run
         if os.path.isdir(table_dir):

@@ -150,3 +150,32 @@ fn test_const_code_roundtrips() {
     rt!(code_consts::VBYTE_LE);
     rt!(code_consts::ZETA3);
 }
+
+#[test]
+fn unsupported_code_preserves_original_descriptor() {
+    use dsi_bitstream::dispatch::{CodesReaderFactory, DispatchError, FactoryFuncCodeReader};
+
+    type Reader<'a> = BufBitReader<BE, MemWordReader<u64, &'a [u64], true>>;
+    type Writer = BufBitWriter<BE, MemWordWriterVec<u64, Vec<u64>>>;
+
+    struct Factory(Vec<u64>);
+    impl CodesReaderFactory<BE> for Factory {
+        type CodesReader<'a> = Reader<'a>;
+
+        fn new_reader(&self) -> Reader<'_> {
+            BufBitReader::new(MemWordReader::new_inf(&self.0))
+        }
+    }
+
+    // Golomb(2048) canonicalizes to Rice(11), which has no dispatch entry.
+    let code = Codes::Golomb(2048);
+    let expected = Some(DispatchError::UnsupportedCode(code));
+    assert_eq!(code.to_code_const().err(), expected);
+    assert_eq!(FuncCodeReader::<BE, Reader<'_>>::new(code).err(), expected);
+    assert_eq!(FuncCodeWriter::<BE, Writer>::new(code).err(), expected);
+    assert_eq!(FuncCodeLen::new(code).err(), expected);
+    assert_eq!(
+        FactoryFuncCodeReader::<BE, Factory>::new(code).err(),
+        expected
+    );
+}
