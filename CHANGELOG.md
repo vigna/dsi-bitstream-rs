@@ -1,5 +1,16 @@
 # Change Log
 
+## [0.10.3] - unreleased
+
+### Fixed
+
+- `BufBitWriter` ignores the errors of the flush performed when it is
+  dropped, as `std::io::BufWriter` does: it panicked, so dropping a writer on
+  an error path (e.g., after a write failed because the disk is full)
+  replaced the error being returned with a panic, and dropping it while a
+  panic was unwinding aborted the process. Errors are reported by calling
+  `flush` or `into_inner` explicitly before dropping the writer.
+
 ## [0.10.2] - 2026-12-11
 
 ### Improved

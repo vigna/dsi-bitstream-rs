@@ -33,15 +33,18 @@ use num_primitive::{PrimitiveInteger, PrimitiveNumber, PrimitiveNumberAs};
 /// rules it is not possible to implement [`std::io::Write`] for a generic
 /// [`BitWrite`].
 ///
-/// # Panics on drop
+/// # Flushing on drop
 ///
 /// The [`Drop`] implementation flushes the buffer, which requires writing to
-/// the backend. If the backend write fails, the drop will panic. To handle
-/// errors gracefully, call [`flush`] or [`into_inner`] explicitly before
-/// dropping.
+/// the backend, but any error is ignored, as in [`BufWriter`]: a
+/// panic would replace the error being returned when the writer is dropped
+/// on an error path, and abort the process if the writer is dropped while a
+/// panic unwinds. Thus, call [`flush`] or [`into_inner`] explicitly before
+/// dropping the writer, or write errors will go unnoticed.
 ///
 /// [`flush`]: BitWrite::flush
 /// [`into_inner`]: Self::into_inner
+/// [`BufWriter`]: https://doc.rust-lang.org/std/io/struct.BufWriter.html
 
 #[derive(Debug)]
 #[cfg_attr(feature = "mem_dbg", derive(MemDbg, MemSize))]
@@ -156,8 +159,8 @@ where
     pub fn into_inner(mut self) -> Result<WW, <Self as BitWrite<E>>::Error> {
         let flush_result = self.flush();
         // SAFETY: forget(self) prevents double dropping backend; moreover,
-        // it prevents the drop-time flush from running (and panicking)
-        // after a failed flush
+        // it prevents the drop-time flush from running again after a failed
+        // flush
         let backend = unsafe { ptr::read(&self.backend) };
         mem::forget(self);
         flush_result.map(|_| backend)
@@ -473,11 +476,12 @@ where
 
 impl<E: Endianness, WW: WordWrite, WP: WriteParams> core::ops::Drop for BufBitWriter<E, WW, WP> {
     fn drop(&mut self) {
+        // Errors are ignored: see the documentation of BufBitWriter
         if TypeId::of::<E>() == TypeId::of::<LE>() {
-            flush_le(self).unwrap();
+            let _ = flush_le(self);
         } else {
             // TypeId::of::<E>() == TypeId::of::<BE>()
-            flush_be(self).unwrap();
+            let _ = flush_be(self);
         }
     }
 }
