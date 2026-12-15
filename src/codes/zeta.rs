@@ -139,6 +139,16 @@ impl<B: BitRead<LE>> ZetaReadParam<LE> for B {
 #[inline]
 fn cold() {}
 
+#[inline(always)]
+fn zeta_exponent(h: u64, k: usize) -> usize {
+    // Test the decoded count before narrowing it; the maximum exponent is 63.
+    debug_assert!(
+        usize::try_from(h).is_ok_and(|h| h <= 63 / k),
+        "malformed zeta code: exponent exceeds 63"
+    );
+    h as usize * k
+}
+
 /// Default, internal non-table based implementation that works
 /// for any endianness.
 ///
@@ -154,10 +164,9 @@ fn default_read_zeta<BO: Endianness, B: BitRead<BO>>(
     k: usize,
 ) -> Result<u64, B::Error> {
     debug_assert!(k >= 1);
-    let h = backend.read_unary()? as usize;
-    debug_assert!(h * k < 64);
-    let l = 1_u64 << (h * k);
-    let mut width = h * k + k - 1;
+    let exponent = zeta_exponent(backend.read_unary()?, k);
+    let l = 1_u64 << exponent;
+    let mut width = exponent + k - 1;
     // The last interval is cut at 2⁶⁴, and its shorter codewords have 63
     // bits. A minimum would compile to a conditional move that delays the
     // read of every codeword; this test is almost never true, so it is
@@ -252,4 +261,16 @@ fn default_write_zeta<E: Endianness, B: BitWrite<E>>(
     // Write the code
     Ok(backend.write_unary(h as u64)?
         + backend.write_minimal_binary(n - l, (l << k).wrapping_sub(l))?)
+}
+
+#[cfg(all(test, debug_assertions))]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[should_panic(expected = "malformed zeta code: exponent exceeds 63")]
+    fn test_zeta_oversized_unary_count() {
+        // This decoded unary count would narrow to zero on 32-bit targets.
+        let _ = zeta_exponent(1 << 32, 3);
+    }
 }

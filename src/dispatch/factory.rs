@@ -197,13 +197,12 @@ impl<E: Endianness, CRF: CodesReaderFactoryHelper<E> + ?Sized> FactoryFuncCodeRe
     ///
     /// # Errors
     ///
-    /// The method will return an error if there is no constant
-    /// for the given code in [`FactoryFuncCodeReader`].
+    /// Returns [`DispatchError::UnsupportedCode`] with the original code if its
+    /// canonical form has no reader entry.
     ///
     /// [canonicalized]: Codes::canonicalize
     pub const fn new(code: Codes) -> Result<Self, DispatchError> {
-        let code = code.canonicalize();
-        let read_func = match code {
+        let read_func = match code.canonicalize() {
             Codes::Unary => Self::UNARY,
             Codes::Gamma => Self::GAMMA,
             Codes::Delta => Self::DELTA,

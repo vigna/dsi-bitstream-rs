@@ -39,7 +39,7 @@ enum RandomCommand {
     MinimalBinary(u64, u64),
     Unary(u64),
     Gamma(u64, bool, bool),
-    Delta(u64, bool, bool),
+    Delta(u64, u8, u8),
     Zeta(u64, usize, bool, bool),
     Golomb(u64, u64),
     Rice(u64, usize),
@@ -49,6 +49,19 @@ enum RandomCommand {
     VByteLe(u64),
     Omega(u64, bool, bool),
     Pi(u64, usize, bool, bool),
+}
+
+// Each old Arbitrary bool occupied one byte. Keep its low bit for the δ
+// table and use the next bit for the γ table, independently for read/write.
+macro_rules! delta_param {
+    ($tables:expr, $stream:ident.$method:ident($($arg:expr),*)) => {
+        match $tables & 3 {
+            0 => $stream.$method::<false, false>($($arg),*),
+            1 => $stream.$method::<true, false>($($arg),*),
+            2 => $stream.$method::<false, true>($($arg),*),
+            _ => $stream.$method::<true, true>($($arg),*),
+        }
+    };
 }
 
 pub fn harness(data: FuzzCase) {
@@ -148,18 +161,10 @@ pub fn harness(data: FuzzCase) {
                     assert_eq!(big_success, little_success);
                     writes.push(big_success);
                 }
-                RandomCommand::Delta(value, _, write_tab) => {
-                    let (big_success, little_success) = if *write_tab {
-                        (
-                            big.write_delta_param::<true, false>(*value).is_ok(),
-                            little.write_delta_param::<true, false>(*value).is_ok(),
-                        )
-                    } else {
-                        (
-                            big.write_delta_param::<false, false>(*value).is_ok(),
-                            little.write_delta_param::<false, false>(*value).is_ok(),
-                        )
-                    };
+                RandomCommand::Delta(value, _, tables) => {
+                    let big_success = delta_param!(*tables, big.write_delta_param(*value)).is_ok();
+                    let little_success =
+                        delta_param!(*tables, little.write_delta_param(*value)).is_ok();
                     assert_eq!(big_success, little_success);
                     writes.push(big_success);
                 }
@@ -525,22 +530,11 @@ pub fn harness(data: FuzzCase) {
                     }
                 }
 
-                RandomCommand::Delta(value, read_tab, _) => {
-                    let (b, l, bb, lb) = if read_tab {
-                        (
-                            big.read_delta_param::<true, false>(),
-                            little.read_delta_param::<true, false>(),
-                            big_buff.read_delta_param::<true, false>(),
-                            little_buff.read_delta_param::<true, false>(),
-                        )
-                    } else {
-                        (
-                            big.read_delta_param::<false, false>(),
-                            little.read_delta_param::<false, false>(),
-                            big_buff.read_delta_param::<false, false>(),
-                            little_buff.read_delta_param::<false, false>(),
-                        )
-                    };
+                RandomCommand::Delta(value, tables, _) => {
+                    let b = delta_param!(tables, big.read_delta_param());
+                    let l = delta_param!(tables, little.read_delta_param());
+                    let bb = delta_param!(tables, big_buff.read_delta_param());
+                    let lb = delta_param!(tables, little_buff.read_delta_param());
                     if succ {
                         assert_eq!(b.unwrap(), value);
                         assert_eq!(l.unwrap(), value);

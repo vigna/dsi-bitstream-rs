@@ -240,7 +240,8 @@ pub use codes::*;
 /// Error returned when a code is not supported for dispatch.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum DispatchError {
-    /// The code is not supported for dynamic dispatch.
+    /// No dispatch entry exists for the code. Contains the caller's original
+    /// descriptor, even when lookup uses a [canonical form](Codes::canonicalize).
     UnsupportedCode(Codes),
     /// The code constant is not supported.
     UnsupportedCodeConst(usize),
@@ -412,4 +413,47 @@ pub trait CodeLen {
     /// Returns the length of the codeword for `n`.
     #[must_use]
     fn len(&self, n: u64) -> usize;
+}
+
+#[inline]
+fn len_unary(n: u64) -> usize {
+    n.checked_add(1)
+        .and_then(|len| usize::try_from(len).ok())
+        .expect("unary code length does not fit in a usize")
+}
+
+#[cfg(test)]
+mod unary_len_tests {
+    use super::*;
+
+    #[test]
+    fn largest_representable_length() {
+        let n = u64::try_from(usize::MAX - 1).unwrap();
+        assert_eq!(Codes::Unary.len(n), usize::MAX);
+        assert_eq!(ConstCode::<{ code_consts::UNARY }>.len(n), usize::MAX);
+        assert_eq!(FuncCodeLen::new(Codes::Unary).unwrap().len(n), usize::MAX);
+    }
+
+    fn too_large() -> u64 {
+        // On 32-bit targets, narrowing this value before adding would give one bit.
+        1u64.checked_shl(usize::BITS).unwrap_or(u64::MAX)
+    }
+
+    #[test]
+    #[should_panic(expected = "unary code length does not fit in a usize")]
+    fn dynamic_length_overflow() {
+        let _ = Codes::Unary.len(too_large());
+    }
+
+    #[test]
+    #[should_panic(expected = "unary code length does not fit in a usize")]
+    fn const_length_overflow() {
+        let _ = ConstCode::<{ code_consts::UNARY }>.len(too_large());
+    }
+
+    #[test]
+    #[should_panic(expected = "unary code length does not fit in a usize")]
+    fn function_pointer_length_overflow() {
+        let _ = FuncCodeLen::new(Codes::Unary).unwrap().len(too_large());
+    }
 }

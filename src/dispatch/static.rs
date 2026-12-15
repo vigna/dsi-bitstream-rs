@@ -292,7 +292,7 @@ impl<const CODE: usize> CodeLen for ConstCode<CODE> {
     #[inline]
     fn len(&self, n: u64) -> usize {
         match CODE {
-            code_consts::UNARY => n as usize + 1,
+            code_consts::UNARY => len_unary(n),
             code_consts::GAMMA => len_gamma(n),
             code_consts::DELTA => len_delta(n),
             code_consts::OMEGA => len_omega(n),

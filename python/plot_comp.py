@@ -78,18 +78,14 @@ data = [dict(zip(header, [x.strip() for x in line.split("\t")])) for line in dat
 
 
 def create_plot(operations, title):
-    # Get unique codes and their best performance
-    codes = list(set(d["code"] for d in operations))
-
-    # For each code, find the best (minimum) mean between BE and LE
-    code_performance = {}
-    for code in codes:
-        code_data = [d for d in operations if d["code"] == code]
-        best_mean = min(float(d["mean"]) for d in code_data)
-        code_performance[code] = best_mean
-
-    # Sort codes by best performance
-    codes = sorted(codes, key=lambda x: code_performance[x])
+    # Keep one x position per code, ordered by its fastest available result.
+    best_mean = {}
+    for row in operations:
+        code = row["code"]
+        mean = float(row["mean"])
+        best_mean[code] = min(best_mean.get(code, mean), mean)
+    codes = sorted(best_mean, key=best_mean.get)
+    positions = {code: i for i, code in enumerate(codes)}
 
     # Set up the plot
     fig, ax = plt.subplots(figsize=(15, 8))
@@ -98,84 +94,27 @@ def create_plot(operations, title):
     x = np.arange(len(codes))
     width = 0.35
 
-    # Plot little endian data
-    little_endian = [
-        (d["mean"], d["cilower"], d["ciupper"])
-        for code in codes
-        for d in operations
-        if d["code"] == code and d["endian"] == "LE"
-    ]
-    means_le, min_le, max_le = zip(*little_endian)
-    means_le = [float(x) for x in means_le]
-    min_le = [float(x) for x in min_le]
-    max_le = [float(x) for x in max_le]
-    yerr_le = np.array(
-        [
-            np.array(means_le) - np.array(min_le),
-            np.array(max_le) - np.array(means_le),
-        ]
-    )
-
-    # Plot big endian data
-    big_endian = [
-        (d["mean"], d["cilower"], d["ciupper"])
-        for code in codes
-        for d in operations
-        if d["code"] == code and d["endian"] == "BE"
-    ]
-    means_be, min_be, max_be = zip(*big_endian)
-    means_be = [float(x) for x in means_be]
-    min_be = [float(x) for x in min_be]
-    max_be = [float(x) for x in max_be]
-    yerr_be = np.array(
-        [
-            np.array(means_be) - np.array(min_be),
-            np.array(max_be) - np.array(means_be),
-        ]
-    )
-
-    # Create the scatter plots with error bars
-    ax.errorbar(
-        x - width / 2,
-        means_le,
-        yerr=yerr_le,
-        fmt=".",
-        label="Little Endian",
-        capsize=5,
-        capthick=1,
-        markersize=8,
-    )
-    ax.errorbar(
-        x + width / 2,
-        means_be,
-        yerr=yerr_be,
-        fmt=".",
-        label="Big Endian",
-        capsize=5,
-        capthick=1,
-        markersize=8,
-    )
-
-    # Add rotated text labels for mean values
-    for i, (mean_le, mean_be) in enumerate(zip(means_le, means_be)):
-        # Add label for little endian
-        ax.text(
-            i - width / 2,
-            mean_le + (max_le[i] - min_le[i]) / 2 + 0.1,
-            f"{mean_le:.3f}",
-            rotation=90,
-            ha="center",
-            va="bottom",
+    for endian, label, offset, color in [
+        ("LE", "Little Endian", -width / 2, "C0"),
+        ("BE", "Big Endian", width / 2, "C1"),
+    ]:
+        rows = [row for row in operations if row["endian"] == endian]
+        if not rows:
+            continue
+        xs = [positions[row["code"]] + offset for row in rows]
+        means, lower, upper = np.array(
+            [(row["mean"], row["cilower"], row["ciupper"]) for row in rows],
+            dtype=float,
+        ).T
+        ax.errorbar(
+            xs, means, yerr=(means - lower, upper - means),
+            fmt=".", color=color, label=label, capsize=5, capthick=1, markersize=8,
         )
-        # Add label for big endian
-        ax.text(
-            i + width / 2,
-            mean_be + (max_be[i] - min_be[i]) / 2 + 0.1,
-            f"{mean_be:.3f}",
-            rotation=90,
-            ha="center",
-            va="bottom",
-        )
+        for xpos, mean, high in zip(xs, means, upper):
+            ax.text(
+                xpos, high + 0.1, f"{mean:.3f}",
+                rotation=90, ha="center", va="bottom",
+            )
 
     # Customize the plot
     ax.set_ylabel("Time (ns)")

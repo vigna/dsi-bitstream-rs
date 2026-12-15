@@ -109,13 +109,12 @@ impl<E: Endianness, CR: CodesRead<E> + ?Sized> FuncCodeReader<E, CR> {
     ///
     /// # Errors
     ///
-    /// The method will return an error if there is no constant
-    /// for the given code in [`FuncCodeReader`].
+    /// Returns [`DispatchError::UnsupportedCode`] with the original code if its
+    /// canonical form has no reader entry.
     ///
     /// [canonicalized]: Codes::canonicalize
     pub const fn new(code: Codes) -> Result<Self, DispatchError> {
-        let code = code.canonicalize();
-        let read_func = match code {
+        let read_func = match code.canonicalize() {
             Codes::Unary => Self::UNARY,
             Codes::Gamma => Self::GAMMA,
             Codes::Delta => Self::DELTA,
@@ -284,13 +283,12 @@ impl<E: Endianness, CW: CodesWrite<E> + ?Sized> FuncCodeWriter<E, CW> {
     ///
     /// # Errors
     ///
-    /// The method will return an error if there is no constant
-    /// for the given code in [`FuncCodeWriter`].
+    /// Returns [`DispatchError::UnsupportedCode`] with the original code if its
+    /// canonical form has no writer entry.
     ///
     /// [canonicalized]: Codes::canonicalize
     pub const fn new(code: Codes) -> Result<Self, DispatchError> {
-        let code = code.canonicalize();
-        let write_func = match code {
+        let write_func = match code.canonicalize() {
             Codes::Unary => Self::UNARY,
             Codes::Gamma => Self::GAMMA,
             Codes::Delta => Self::DELTA,
@@ -393,12 +391,7 @@ type LenFn = fn(u64) -> usize;
 pub struct FuncCodeLen(LenFn);
 
 impl FuncCodeLen {
-    // The checked conversion avoids truncation on 32-bit platforms
-    const UNARY: LenFn = |n| {
-        n.checked_add(1)
-            .and_then(|len| usize::try_from(len).ok())
-            .expect("unary code length does not fit in a usize")
-    };
+    const UNARY: LenFn = len_unary;
     const GAMMA: LenFn = |n| len_gamma(n);
     const DELTA: LenFn = |n| len_delta(n);
     const OMEGA: LenFn = |n| len_omega(n);
@@ -457,13 +450,12 @@ impl FuncCodeLen {
     ///
     /// # Errors
     ///
-    /// The method will return an error if there is no constant
-    /// for the given code in [`FuncCodeLen`].
+    /// Returns [`DispatchError::UnsupportedCode`] with the original code if its
+    /// canonical form has no length entry.
     ///
     /// [canonicalized]: Codes::canonicalize
     pub const fn new(code: Codes) -> Result<Self, DispatchError> {
-        let code = code.canonicalize();
-        let len_func = match code {
+        let len_func = match code.canonicalize() {
             Codes::Unary => Self::UNARY,
             Codes::Gamma => Self::GAMMA,
             Codes::Delta => Self::DELTA,

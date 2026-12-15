@@ -145,6 +145,7 @@ fn read_omega_from_state<E: Endianness, B: BitRead<E>>(
         }
 
         let λ = n;
+        debug_assert!(λ < 64, "malformed omega code: block exceeds 64 bits");
         n = backend.read_bits(λ as usize + 1)?;
 
         if E::IS_LITTLE {
@@ -272,6 +273,23 @@ fn recursive_omega_write<E: Endianness, B: BitWrite<E>>(
 #[cfg(test)]
 mod tests {
     use crate::prelude::*;
+
+    #[test]
+    #[cfg(debug_assertions)]
+    #[should_panic(expected = "malformed omega code: block exceeds 64 bits")]
+    fn test_omega_oversized_continuation() {
+        use crate::codes::omega::OmegaReadParam;
+
+        let mut data = [0_u64];
+        let mut writer = <BufBitWriter<BE, _>>::new(MemWordWriterSlice::new(&mut data));
+        // The block value 2³² is valid as a final value, but not as a length.
+        for (block, width) in [(2, 2), (5, 3), (32, 6), (1 << 32, 33), (1, 1)] {
+            writer.write_bits(block, width).unwrap();
+        }
+        drop(writer);
+        let mut reader = <BufBitReader<BE, _>>::new(MemWordReader::new(&data));
+        let _ = reader.read_omega_param::<false>();
+    }
 
     #[test]
     #[allow(clippy::unusual_byte_groupings)]

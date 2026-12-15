@@ -918,7 +918,9 @@ for i in range(256):
 
 
 def gen_zeta(read_bits, write_max_val, len_max_val=None, k=3, merged_table=False):
-    """Configuration of `gen_table` for zeta"""
+    """Generate lookup tables for the fixed zeta3 codec."""
+    if k != 3:
+        raise ValueError(f"zeta3 tables require k=3, got {k}")
     assert read_bits > 0
     len_max_val = len_max_val or write_max_val
     gen_table(
@@ -1456,7 +1458,9 @@ for k in range(4):
 
 
 def gen_pi(read_bits, write_max_val, len_max_val=None, k=2, merged_table=False):
-    """Configuration of `gen_table` for pi with partial decoding support"""
+    """Generate lookup tables for the fixed pi2 codec."""
+    if k != 2:
+        raise ValueError(f"pi2 tables require k=2, got {k}")
     assert read_bits > 0
     len_max_val = len_max_val or write_max_val
     code_name = "pi"
