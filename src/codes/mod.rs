@@ -146,7 +146,8 @@ pub use exp_golomb::{ExpGolombRead, ExpGolombWrite, len_exp_golomb};
 
 pub mod vbyte;
 pub use vbyte::{
-    VByteBeRead, VByteBeWrite, VByteLeRead, VByteLeWrite, bit_len_vbyte, byte_len_vbyte,
+    VByteBeRead, VByteBeWrite, VByteGroupedRead, VByteGroupedWrite, VByteLeRead, VByteLeWrite,
+    bit_len_vbyte, byte_len_vbyte,
 };
 #[cfg(feature = "std")]
 pub use vbyte::{

@@ -219,8 +219,9 @@ impl<
 
     /// Returns the best code for the stream and its space usage.
     ///
-    /// When VByte is the best code, [`Codes::VByteBe`] is returned as the
-    /// canonical representative (both variants have the same bit length).
+    /// [`Codes::VByteBe`] represents all three vbyte codes: [`Codes::VByteLe`]
+    /// and [`Codes::VByteGrouped`] use the same number of bits for every value.
+    /// Use [`bits_for`](Self::bits_for) to query any variant.
     #[must_use]
     pub fn best_code(&self) -> (Codes, u64) {
         let mut best = (Codes::Unary, self.unary);
@@ -264,7 +265,9 @@ impl<
         best
     }
 
-    /// Returns a vector of all codes and their space usage, in ascending order by space usage.
+    /// Returns the tracked codes in ascending order by space usage. As in
+    /// [`best_code`](Self::best_code), [`Codes::VByteBe`] represents the three
+    /// vbyte variants; [`bits_for`](Self::bits_for) accepts all three.
     #[cfg(feature = "alloc")]
     #[must_use]
     pub fn get_codes(&self) -> Vec<(Codes, u64)> {
@@ -303,7 +306,7 @@ impl<
             Codes::Gamma => Some(self.gamma),
             Codes::Delta => Some(self.delta),
             Codes::Omega => Some(self.omega),
-            Codes::VByteBe | Codes::VByteLe => Some(self.vbyte),
+            Codes::VByteBe | Codes::VByteLe | Codes::VByteGrouped => Some(self.vbyte),
             Codes::Zeta(k) => self.zeta.get(k.checked_sub(1)?).copied(),
             Codes::Golomb(b) => self.golomb.get(b.checked_sub(1)? as usize).copied(),
             Codes::ExpGolomb(k) => self.exp_golomb.get(k).copied(),

@@ -293,6 +293,7 @@ pub trait CodesRead<E: Endianness>:
     + ExpGolombRead<E>
     + VByteBeRead<E>
     + VByteLeRead<E>
+    + VByteGroupedRead<E>
 {
 }
 
@@ -309,7 +310,8 @@ impl<
         + RiceRead<E>
         + ExpGolombRead<E>
         + VByteBeRead<E>
-        + VByteLeRead<E>,
+        + VByteLeRead<E>
+        + VByteGroupedRead<E>,
 > CodesRead<E> for B
 {
 }
@@ -337,6 +339,7 @@ pub trait CodesWrite<E: Endianness>:
     + ExpGolombWrite<E>
     + VByteBeWrite<E>
     + VByteLeWrite<E>
+    + VByteGroupedWrite<E>
 {
 }
 
@@ -353,7 +356,8 @@ impl<
         + RiceWrite<E>
         + ExpGolombWrite<E>
         + VByteBeWrite<E>
-        + VByteLeWrite<E>,
+        + VByteLeWrite<E>
+        + VByteGroupedWrite<E>,
 > CodesWrite<E> for B
 {
 }

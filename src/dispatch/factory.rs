@@ -144,6 +144,7 @@ impl<E: Endianness, CRF: CodesReaderFactoryHelper<E> + ?Sized> FactoryFuncCodeRe
     const OMEGA: FactoryReadFn<E, CRF> = |reader| reader.read_omega();
     const VBYTE_BE: FactoryReadFn<E, CRF> = |reader| reader.read_vbyte_be();
     const VBYTE_LE: FactoryReadFn<E, CRF> = |reader| reader.read_vbyte_le();
+    const VBYTE_GROUPED: FactoryReadFn<E, CRF> = |reader| reader.read_vbyte_grouped();
     const ZETA2: FactoryReadFn<E, CRF> = |reader| reader.read_zeta(2);
     const ZETA3: FactoryReadFn<E, CRF> = |reader| reader.read_zeta3();
     const ZETA4: FactoryReadFn<E, CRF> = |reader| reader.read_zeta(4);
@@ -210,6 +211,7 @@ impl<E: Endianness, CRF: CodesReaderFactoryHelper<E> + ?Sized> FactoryFuncCodeRe
             Codes::Omega => Self::OMEGA,
             Codes::VByteBe => Self::VBYTE_BE,
             Codes::VByteLe => Self::VBYTE_LE,
+            Codes::VByteGrouped => Self::VBYTE_GROUPED,
             Codes::Zeta(2) => Self::ZETA2,
             Codes::Zeta(3) => Self::ZETA3,
             Codes::Zeta(4) => Self::ZETA4,
