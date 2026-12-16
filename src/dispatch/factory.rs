@@ -75,6 +75,7 @@
 //! [uses higher-rank trait bounds]: https://users.rust-lang.org/t/extracting-static-associated-type-from-type-with-lifetime/126880
 
 use super::*;
+use crate::codes::golomb::branchless_remainder;
 /// A trait that models a type that can return a [`CodesRead`] that can reference
 /// data owned by the factory. The typical case is a factory that owns the
 /// bit stream, and returns a [`CodesRead`] that can read from it.
@@ -173,12 +174,18 @@ impl<E: Endianness, CRF: CodesReaderFactoryHelper<E> + ?Sized> FactoryFuncCodeRe
     const PI8: FactoryReadFn<E, CRF> = |reader| reader.read_pi(8);
     const PI9: FactoryReadFn<E, CRF> = |reader| reader.read_pi(9);
     const PI10: FactoryReadFn<E, CRF> = |reader| reader.read_pi(10);
-    const GOLOMB3: FactoryReadFn<E, CRF> = |reader| reader.read_golomb(3);
-    const GOLOMB5: FactoryReadFn<E, CRF> = |reader| reader.read_golomb(5);
-    const GOLOMB6: FactoryReadFn<E, CRF> = |reader| reader.read_golomb(6);
-    const GOLOMB7: FactoryReadFn<E, CRF> = |reader| reader.read_golomb(7);
-    const GOLOMB9: FactoryReadFn<E, CRF> = |reader| reader.read_golomb(9);
-    const GOLOMB10: FactoryReadFn<E, CRF> = |reader| reader.read_golomb(10);
+    const GOLOMB3: FactoryReadFn<E, CRF> =
+        |reader| reader.read_golomb_param::<{ branchless_remainder(3) }>(3);
+    const GOLOMB5: FactoryReadFn<E, CRF> =
+        |reader| reader.read_golomb_param::<{ branchless_remainder(5) }>(5);
+    const GOLOMB6: FactoryReadFn<E, CRF> =
+        |reader| reader.read_golomb_param::<{ branchless_remainder(6) }>(6);
+    const GOLOMB7: FactoryReadFn<E, CRF> =
+        |reader| reader.read_golomb_param::<{ branchless_remainder(7) }>(7);
+    const GOLOMB9: FactoryReadFn<E, CRF> =
+        |reader| reader.read_golomb_param::<{ branchless_remainder(9) }>(9);
+    const GOLOMB10: FactoryReadFn<E, CRF> =
+        |reader| reader.read_golomb_param::<{ branchless_remainder(10) }>(10);
     const EXP_GOLOMB1: FactoryReadFn<E, CRF> = |reader| reader.read_exp_golomb(1);
     const EXP_GOLOMB2: FactoryReadFn<E, CRF> = |reader| reader.read_exp_golomb(2);
     const EXP_GOLOMB3: FactoryReadFn<E, CRF> = |reader| reader.read_exp_golomb(3);

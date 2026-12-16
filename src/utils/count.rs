@@ -245,6 +245,19 @@ impl<E: Endianness, BR: BitRead<E>, const PRINT: bool> BitRead<E> for CountBitRe
         })
     }
 
+    fn read_bit_if(&mut self, cond: bool) -> Result<u64, Self::Error> {
+        // Forwarded, so that readers reading the bit without a branch keep
+        // doing so.
+        self.bit_read.read_bit_if(cond).inspect(|x| {
+            let _ = x;
+            self.bits_read += u64::from(cond);
+            if PRINT {
+                #[cfg(feature = "std")]
+                eprintln!("read_bit_if({}) = {} (total = {})", cond, x, self.bits_read);
+            }
+        })
+    }
+
     fn read_unary(&mut self) -> Result<u64, Self::Error> {
         self.bit_read.read_unary().inspect(|x| {
             self.bits_read += *x + 1;

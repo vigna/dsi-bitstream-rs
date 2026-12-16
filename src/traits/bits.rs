@@ -80,6 +80,23 @@ pub trait BitRead<E: Endianness> {
     /// and panic if it is greater than 64.
     fn read_bits(&mut self, num_bits: usize) -> Result<u64, Self::Error>;
 
+    /// Reads one bit if `cond` is true, and returns zero, reading nothing,
+    /// otherwise.
+    ///
+    /// Decoders use this method for a bit whose presence depends on the data,
+    /// such as the last bit of a minimal binary codeword. The default
+    /// implementation branches on `cond`, so it calls [`read_bits`] only to
+    /// read one bit. Readers for which reading zero bits is cheap and never
+    /// accesses the backend can override it with a read of
+    /// `usize::from(cond)` bits, which has no branch on `cond`: when `cond` is
+    /// unpredictable, such a branch mispredicts often.
+    ///
+    /// [`read_bits`]: BitRead::read_bits
+    #[inline(always)]
+    fn read_bit_if(&mut self, cond: bool) -> Result<u64, Self::Error> {
+        if cond { self.read_bits(1) } else { Ok(0) }
+    }
+
     /// Peeks at `n` bits without advancing the stream position.
     /// `n` must be nonzero, and at most `Self::PEEK_BITS`.
     fn peek_bits(&mut self, n: usize) -> Result<Self::PeekWord, Self::Error>;

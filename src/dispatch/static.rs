@@ -16,6 +16,7 @@
 //! [dynamic case]: crate::dispatch::dynamic
 
 use super::*;
+use crate::codes::golomb::branchless_remainder;
 
 #[cfg(feature = "mem_dbg")]
 use mem_dbg::{MemDbg, MemSize};
@@ -186,12 +187,12 @@ impl<const CODE: usize> DynamicCodeRead for ConstCode<CODE> {
             code_consts::PI8 => reader.read_pi(8),
             code_consts::PI9 => reader.read_pi(9),
             code_consts::PI10 => reader.read_pi(10),
-            code_consts::GOLOMB3 => reader.read_golomb(3),
-            code_consts::GOLOMB5 => reader.read_golomb(5),
-            code_consts::GOLOMB6 => reader.read_golomb(6),
-            code_consts::GOLOMB7 => reader.read_golomb(7),
-            code_consts::GOLOMB9 => reader.read_golomb(9),
-            code_consts::GOLOMB10 => reader.read_golomb(10),
+            code_consts::GOLOMB3 => reader.read_golomb_param::<{ branchless_remainder(3) }>(3),
+            code_consts::GOLOMB5 => reader.read_golomb_param::<{ branchless_remainder(5) }>(5),
+            code_consts::GOLOMB6 => reader.read_golomb_param::<{ branchless_remainder(6) }>(6),
+            code_consts::GOLOMB7 => reader.read_golomb_param::<{ branchless_remainder(7) }>(7),
+            code_consts::GOLOMB9 => reader.read_golomb_param::<{ branchless_remainder(9) }>(9),
+            code_consts::GOLOMB10 => reader.read_golomb_param::<{ branchless_remainder(10) }>(10),
             code_consts::EXP_GOLOMB1 => reader.read_exp_golomb(1),
             code_consts::EXP_GOLOMB2 => reader.read_exp_golomb(2),
             code_consts::EXP_GOLOMB3 => reader.read_exp_golomb(3),

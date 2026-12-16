@@ -333,6 +333,14 @@ where
         Ok(result)
     }
 
+    /// Reads zero or one bits, without a branch on `cond`: reading zero bits
+    /// takes the path of reads served by the bit buffer, and never accesses
+    /// the backend.
+    #[inline(always)]
+    fn read_bit_if(&mut self, cond: bool) -> Result<u64, Self::Error> {
+        self.read_bits(usize::from(cond))
+    }
+
     #[inline]
     fn read_unary(&mut self) -> Result<u64, Self::Error> {
         debug_assert!(self.bits_in_buffer < Self::BUFFER_BITS);
@@ -638,6 +646,14 @@ where
         self.buffer = new_word.as_double() >> num_bits;
 
         Ok(result)
+    }
+
+    /// Reads zero or one bits, without a branch on `cond`: reading zero bits
+    /// takes the path of reads served by the bit buffer, and never accesses
+    /// the backend.
+    #[inline(always)]
+    fn read_bit_if(&mut self, cond: bool) -> Result<u64, Self::Error> {
+        self.read_bits(usize::from(cond))
     }
 
     #[inline]
